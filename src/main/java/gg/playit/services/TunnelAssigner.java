@@ -33,7 +33,10 @@ final class TunnelAssigner {
         return null;
     }
 
-    /** A service chosen on the website comes first, then the saved id, the name, and last any tunnel of the right type. */
+    /**
+     * HTTPS tunnels only belong to the service that was chosen for them. Other tunnels are found by the saved id,
+     * then the name, and last by their type.
+     */
     static Map<Service, Tunnel> assign(List<Tunnel> tunnels, Map<Service, String> savedIds, Set<Service> installed, Set<Service> enabled) {
         var assigned = new EnumMap<Service, Tunnel>(Service.class);
         Set<String> taken = new HashSet<>();
@@ -49,7 +52,7 @@ final class TunnelAssigner {
                         continue;
                     }
                     boolean saved = tunnel.id.equals(savedIds.get(service));
-                    boolean match = tunnel.chosen != null ? tunnel.chosen == service && (pass != 0 || saved) : switch (pass) {
+                    boolean match = service.isHttps() ? tunnel.chosen == service && (pass != 0 || saved) : switch (pass) {
                         case 0, 1 -> false;
                         case 2 -> saved;
                         case 3 -> tunnel.name.equalsIgnoreCase(service.label);

@@ -7,9 +7,9 @@
     { "tunnel_type": { "name": "tunnel-type", "details": "https" }, "schema": { "fields": {
       "service": {
         "label": "Website",
-        "description": "Which plugin the tunnel is for. Picked automatically when not set.",
+        "description": "Which plugin the tunnel is for.",
         "value_type": "String",
-        "allow_null": true,
+        "allow_null": false,
         "variants": ["bluemap", "dynmap"]
       }
     } } }

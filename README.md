@@ -26,17 +26,17 @@ Contributions welcome!
 
 ### Plugins
 
-When one of these plugins is installed, the playit plugin creates a tunnel for it.
+The playit plugin detects these plugins and makes them public.
 
 | Plugin | Tunnel | Setup |
 | ------ | ------ | ----- |
 | [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) | Simple Voice Chat | Automatic. Players are sent the tunnel address. Skipped when `voice_host` is set. |
 | [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
-| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Needs a gateway, see below. |
-| [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Needs a gateway, see below. |
+| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
+| [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
-HTTPS tunnels need a gateway with a domain from your playit.gg account. Either [create an HTTPS tunnel](https://playit.gg/account/setup/new-tunnel) for the plugin's agent, or set `service-tunnels.dynmap.gateway-id` or `service-tunnels.bluemap.gateway-id` in `plugins/playit-gg/config.yml`. Each map needs its own gateway. With more than one map, the tunnel's **Website** option on playit.gg selects which one it is for. Let's Encrypt certificates are requested and renewed by the plugin.
+HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
 
 ### Player addresses
 

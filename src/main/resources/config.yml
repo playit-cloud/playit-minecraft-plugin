@@ -16,15 +16,13 @@ service-tunnels:
     # Adds the NetherNet tunnel to Geyser's config.yml. The previous file is kept as config.yml.before-playit.
     configure-geyser: true
 
-  # HTTPS tunnels require Playit Premium and a gateway with a domain, see https://playit.gg/account/details/gateways/list
-  # Set gateway-id, or create an HTTPS tunnel for this agent on playit.gg. Each map needs its own gateway.
+  # Maps need an HTTPS tunnel from https://playit.gg/account/setup/new-tunnel with the map selected as its website.
+  # HTTPS tunnels require Playit Premium.
   dynmap:
     enabled: true
-    gateway-id: ""
 
   bluemap:
     enabled: true
-    gateway-id: ""
 
   # Requests Let's Encrypt certificates for HTTPS tunnels, which accepts the terms at https://letsencrypt.org/repository/
   # Without a certificate, maps are only reachable over HTTP.

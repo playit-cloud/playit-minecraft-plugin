@@ -51,10 +51,15 @@ class TunnelAssignerTest {
     }
 
     @Test
-    void automaticWithoutAChoice() {
-        assertEquals("a", assigned(BLUEMAP, Map.of(), EnumSet.of(BLUEMAP), https("a", "my site", null)));
-        assertNull(assigned(BLUEMAP, Map.of(DYNMAP, "a"), EnumSet.of(BLUEMAP), https("a", "my site", null)));
-        assertNull(assigned(BLUEMAP, Map.of(), EnumSet.of(BLUEMAP), https("a", "Dynmap", null)));
+    void httpsTunnelsAreNeverPickedWithoutAChoice() {
+        assertNull(assigned(BLUEMAP, Map.of(), EnumSet.of(BLUEMAP), https("a", "my site", null)));
+        assertNull(assigned(BLUEMAP, Map.of(BLUEMAP, "a"), EnumSet.of(BLUEMAP), https("a", "BlueMap", null)));
+    }
+
+    @Test
+    void otherTunnelsAreStillFound() {
+        var tunnel = new Tunnel("a", 1, "my voice", "mc-simple-voice-chat", List.of("a:1"), null, null, null);
+        assertEquals("a", assigned(SIMPLE_VOICE_CHAT, Map.of(), EnumSet.of(SIMPLE_VOICE_CHAT), tunnel));
     }
 
     @Test

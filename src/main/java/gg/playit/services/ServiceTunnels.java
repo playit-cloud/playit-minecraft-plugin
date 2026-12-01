@@ -13,13 +13,11 @@ import gg.playit.api.model.request.CreateTunnelEndpoint;
 import gg.playit.api.model.request.ReqTunnelsCreateV1;
 import gg.playit.api.model.request.TunnelProtocol;
 import gg.playit.api.model.request.UseAllocRegion;
-import gg.playit.api.model.request.UseGateway;
 import gg.playit.api.model.response.AccountTunnelOrigin;
 import gg.playit.api.model.response.AccountTunnelV1;
 import gg.playit.api.model.response.AccountTunnelsV1;
 import gg.playit.api.model.response.AgentPendingTunnelV1;
 import gg.playit.api.model.response.AgentRunDataV1;
-import gg.playit.api.model.response.AgentTunnelAttr;
 import gg.playit.api.model.response.AgentTunnelConfig;
 import gg.playit.api.model.response.AgentTunnelV1;
 import gg.playit.api.model.response.ConnectAddress;
@@ -46,7 +44,7 @@ import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
- * Creates tunnels for the other plugins on this server and keeps track of where each tunnel's traffic goes.
+ * Creates tunnels for the other plugins on this server, except HTTPS tunnels, and keeps track of where each tunnel's traffic goes.
  * The local address of a tunnel always comes from the detected plugin.
  */
 public class ServiceTunnels implements Runnable {
@@ -221,6 +219,10 @@ public class ServiceTunnels implements Runnable {
                 continue;
             }
             if (tunnel == null) {
+                if (service.isHttps()) {
+                    nextStatuses.put(service, new Status(missingHttpsTunnel(service, tunnels), null));
+                    continue;
+                }
                 var message = create(service);
                 pending |= message == null;
                 nextStatuses.put(service, new Status(message == null ? "creating tunnel" : message, null));
@@ -331,8 +333,14 @@ public class ServiceTunnels implements Runnable {
         }
 
         var all = new ArrayList<>(tunnels.values());
-        for (AgentPendingTunnelV1 tunnel : success.data().pending()) {
-            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), tunnel.tunnel_type(), List.of(), null, tunnel.status_msg(), null));
+        var pending = success.data().pending();
+        /* pending tunnels come without their config */
+        var details = new HashMap<String, Service>();
+        if (pending.stream().anyMatch(tunnel -> Service.DYNMAP.tunnelType.getValue().equals(tunnel.tunnel_type()))) {
+            listTunnels().forEach(tunnel -> details.put(tunnel.id(), chosenService(tunnel)));
+        }
+        for (AgentPendingTunnelV1 tunnel : pending) {
+            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), tunnel.tunnel_type(), List.of(), null, tunnel.status_msg(), details.get(tunnel.id())));
         }
         return all;
     }
@@ -350,30 +358,27 @@ public class ServiceTunnels implements Runnable {
         }
     }
 
+    /** HTTPS tunnels are made on the website, an agent cannot create the gateway they need. */
+    private static String missingHttpsTunnel(Service service, List<Tunnel> tunnels) {
+        for (var tunnel : tunnels) {
+            if (service.tunnelType.getValue().equals(tunnel.type()) && tunnel.chosen() == null) {
+                return "tunnel \"" + tunnel.name() + "\" has no website selected, choose one at https://playit.gg/account/tunnels/" + tunnel.id() + "/origin";
+            }
+        }
+        return "needs an HTTPS tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel and select "
+                + service.label;
+    }
+
     /** Returns null when a tunnel exists or was created, otherwise why there is none. */
     private String create(Service service) throws IOException {
-        CreateTunnelEndpoint endpoint;
-        if (service.isHttps()) {
-            var gateway = plugin.getConfig().getString("service-tunnels." + service.id + ".gateway-id", "");
-            if (gateway == null || gateway.isBlank()) {
-                return "needs an HTTPS tunnel. Create one for this agent at https://playit.gg/account/setup/new-tunnel (requires Playit Premium),"
-                        + " or set service-tunnels." + service.id + ".gateway-id in config.yml";
-            }
-            endpoint = new CreateTunnelEndpoint.Gateway(new UseGateway(gateway.trim()));
-        } else {
-            endpoint = new CreateTunnelEndpoint.Region(new UseAllocRegion(PlayitNetwork.Global, null));
-        }
-
         /* run data is cached by the API, so a tunnel that was just created can be missing from it */
         for (var tunnel : listTunnels()) {
-            var chosen = tunnel.origin() instanceof AccountTunnelOrigin.Agent origin
-                    ? TunnelAssigner.chosenService(origin.details().config_data()) : null;
-            if (tunnel.tunnel_type() != service.tunnelType || chosen != null && chosen != service) {
+            if (tunnel.tunnel_type() != service.tunnelType) {
                 continue;
             }
             boolean belongsToOther = savedIds.entrySet().stream()
                     .anyMatch(entry -> entry.getKey() != service && entry.getValue().equals(tunnel.id()));
-            if (chosen == service && service.isHttps() || !belongsToOther && (!service.isHttps() || tunnel.id().equals(savedIds.get(service)) || service.label.equalsIgnoreCase(tunnel.name()))) {
+            if (!belongsToOther) {
                 save(service, tunnel.id());
                 return null;
             }
@@ -386,16 +391,12 @@ public class ServiceTunnels implements Runnable {
         }
         nextCreate.put(service, now + CREATE_RETRY_MS);
 
-        var config = service.isHttps()
-                ? new AgentTunnelConfig(List.of(new AgentTunnelAttr(TunnelAssigner.SERVICE_FIELD, service.id)))
-                : new AgentTunnelConfig();
-
         log.info("creating tunnel for " + service.label);
         var result = api.v1TunnelsCreate(new ReqTunnelsCreateV1(
                 service.label,
                 new TunnelProtocol.TunnelTypeDetail(service.tunnelType),
-                new AccountTunnelOriginCreate.Agent(new AgentOrigin(agentId, config)),
-                endpoint,
+                new AccountTunnelOriginCreate.Agent(new AgentOrigin(agentId, new AgentTunnelConfig())),
+                new CreateTunnelEndpoint.Region(new UseAllocRegion(PlayitNetwork.Global, null)),
                 true,
                 null
         ));
@@ -412,6 +413,11 @@ public class ServiceTunnels implements Runnable {
         return "could not create tunnel: " + result;
     }
 
+    private static Service chosenService(AccountTunnelV1 tunnel) {
+        return tunnel.origin() instanceof AccountTunnelOrigin.Agent origin
+                ? TunnelAssigner.chosenService(origin.details().config_data()) : null;
+    }
+
     private static String describe(TunnelCreateErrorV1 error) {
         if (error == null) {
             return "refused by playit.gg";
@@ -421,8 +427,6 @@ public class ServiceTunnels implements Runnable {
                     "this tunnel requires Playit Premium, see https://playit.gg/premium";
             case RequiresVerifiedAccount -> "verify the email of your playit.gg account first";
             case InvalidTunnelConfig, AgentVersionTooOld -> "this version of the plugin does not support the tunnel type, update the playit plugin";
-            case InvalidGatewayId -> "gateway-id in config.yml is not a gateway of this account";
-            case GatewayAlreadyHasTunnelType -> "the gateway already has an HTTPS tunnel, use a different gateway-id";
             case AccountTunnelLimitReached, AccountUnassignedTunnelLimitReached -> "your playit.gg account has too many tunnels";
             default -> error.getValue();
         };
