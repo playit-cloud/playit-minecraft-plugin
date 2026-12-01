@@ -36,7 +36,21 @@ When one of these plugins is installed, the playit plugin creates a tunnel for i
 | [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Needs a gateway, see below. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
-HTTPS tunnels need a gateway with a domain from your playit.gg account. Either [create an HTTPS tunnel](https://playit.gg/account/setup/new-tunnel) for the plugin's agent, or set `service-tunnels.dynmap.gateway-id` or `service-tunnels.bluemap.gateway-id` in `plugins/playit-gg/config.yml`. Each map needs its own gateway. Let's Encrypt certificates are requested and renewed by the plugin.
+HTTPS tunnels need a gateway with a domain from your playit.gg account. Either [create an HTTPS tunnel](https://playit.gg/account/setup/new-tunnel) for the plugin's agent, or set `service-tunnels.dynmap.gateway-id` or `service-tunnels.bluemap.gateway-id` in `plugins/playit-gg/config.yml`. Each map needs its own gateway. With more than one map, the tunnel's **Website** option on playit.gg selects which one it is for. Let's Encrypt certificates are requested and renewed by the plugin.
+
+### Player addresses
+
+Plugins see the real address of players and visitors:
+
+| Service | How |
+| ------- | --- |
+| Minecraft Java | Set on the connection by the plugin |
+| Simple Voice Chat | Tunnel traffic is handed to its socket directly |
+| Geyser, Floodgate | Set on the Geyser session before the player logs in |
+| Dynmap | `X-Forwarded-For`, trusted because `127.0.0.1` is in `trusted-proxies` by default |
+| BlueMap | `X-Forwarded-For`, use `%2$s` in the `format` of `webserver.conf` to log it |
+
+Headers like `X-Forwarded-For` that visitors send themselves are removed.
 
 ### Turning tunnels off
 

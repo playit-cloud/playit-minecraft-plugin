@@ -4,7 +4,17 @@ import java.net.InetSocketAddress;
 import java.util.List;
 
 /** Where the traffic of one playit tunnel goes on this machine. */
-public record TunnelRoute(Type type, InetSocketAddress target, List<String> domains) {
+public record TunnelRoute(Type type, InetSocketAddress target, List<String> domains, UdpEndpoint endpoint, boolean trustsLoopback) {
+    /** UDP goes to the endpoint when there is one, and to the target while the endpoint is not running. */
+    public static TunnelRoute udp(InetSocketAddress target, UdpEndpoint endpoint) {
+        return new TunnelRoute(Type.UDP, target, List.of(), endpoint, false);
+    }
+
+    /** A server that trusts loopback reads the client's address from headers only when connections come from 127.0.0.1. */
+    public static TunnelRoute https(InetSocketAddress target, List<String> domains, boolean trustsLoopback) {
+        return new TunnelRoute(Type.HTTPS, target, domains, null, trustsLoopback);
+    }
+
     public enum Type {
         MINECRAFT_JAVA,
         UDP,
@@ -13,6 +23,6 @@ public record TunnelRoute(Type type, InetSocketAddress target, List<String> doma
         BLOCKED
     }
 
-    public static final TunnelRoute MINECRAFT_JAVA = new TunnelRoute(Type.MINECRAFT_JAVA, null, List.of());
-    public static final TunnelRoute BLOCKED = new TunnelRoute(Type.BLOCKED, null, List.of());
+    public static final TunnelRoute MINECRAFT_JAVA = new TunnelRoute(Type.MINECRAFT_JAVA, null, List.of(), null, false);
+    public static final TunnelRoute BLOCKED = new TunnelRoute(Type.BLOCKED, null, List.of(), null, false);
 }

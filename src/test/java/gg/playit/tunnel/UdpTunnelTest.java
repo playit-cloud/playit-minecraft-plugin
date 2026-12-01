@@ -11,7 +11,6 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.Arrays;
 import java.util.HexFormat;
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -27,7 +26,7 @@ class UdpTunnelTest {
             server.setSoTimeout(5_000);
             service.setSoTimeout(5_000);
 
-            var route = new TunnelRoute(TunnelRoute.Type.UDP, new InetSocketAddress(loopback, service.getLocalPort()), List.of());
+            var route = TunnelRoute.udp(new InetSocketAddress(loopback, service.getLocalPort()), null);
             var tunnel = new UdpTunnel(group, id -> id == 9 ? route : null);
             assertTrue(tunnel.needsDetails());
 
@@ -45,6 +44,8 @@ class UdpTunnelTest {
             var forwarded = receive(service);
             assertArrayEquals(new byte[]{(byte) 0xaa, (byte) 0xbb}, data(forwarded));
             assertFalse(tunnel.needsDetails());
+            var player = TrueAddresses.lookup((InetSocketAddress) forwarded.getSocketAddress());
+            assertEquals(new InetSocketAddress("1.2.3.4", 1000), player);
 
             send(service, new byte[]{(byte) 0xcc}, forwarded);
             var reply = HexFormat.of().formatHex(data(receive(server)));

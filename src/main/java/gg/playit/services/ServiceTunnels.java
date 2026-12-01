@@ -14,30 +14,32 @@ import gg.playit.api.model.request.ReqTunnelsCreateV1;
 import gg.playit.api.model.request.TunnelProtocol;
 import gg.playit.api.model.request.UseAllocRegion;
 import gg.playit.api.model.request.UseGateway;
+import gg.playit.api.model.response.AccountTunnelOrigin;
 import gg.playit.api.model.response.AccountTunnelV1;
 import gg.playit.api.model.response.AccountTunnelsV1;
 import gg.playit.api.model.response.AgentPendingTunnelV1;
 import gg.playit.api.model.response.AgentRunDataV1;
+import gg.playit.api.model.response.AgentTunnelAttr;
 import gg.playit.api.model.response.AgentTunnelConfig;
 import gg.playit.api.model.response.AgentTunnelV1;
 import gg.playit.api.model.response.ConnectAddress;
 import gg.playit.api.model.response.ObjectId;
 import gg.playit.https.CertificateManager;
 import gg.playit.minecraft.PlayitBukkit;
+import gg.playit.services.TunnelAssigner.Tunnel;
 import gg.playit.tunnel.TunnelRoute;
+import gg.playit.tunnel.UdpEndpoint;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -45,7 +47,7 @@ import java.util.regex.Pattern;
 
 /**
  * Creates tunnels for the other plugins on this server and keeps track of where each tunnel's traffic goes.
- * Tunnels carry no origin config, their local address always comes from the detected plugin.
+ * The local address of a tunnel always comes from the detected plugin.
  */
 public class ServiceTunnels implements Runnable {
     private static final Logger log = Logger.getLogger(ServiceTunnels.class.getName());
@@ -82,10 +84,6 @@ public class ServiceTunnels implements Runnable {
     private long lastRefresh;
 
     public record Status(String message, String address) {
-    }
-
-    /** A tunnel as both the run data and the pending list describe it. */
-    private record Tunnel(String id, long internalId, String name, String type, List<String> addresses, String disabledReason, String pending) {
     }
 
     public ServiceTunnels(PlayitBukkit plugin, String secretKey, String agentId, CertificateManager certificates) {
@@ -181,14 +179,22 @@ public class ServiceTunnels implements Runnable {
     private boolean refresh() throws IOException {
         var tunnels = loadTunnels();
 
-        var installed = new ArrayList<Service>();
+        var installed = EnumSet.noneOf(Service.class);
         for (var service : Service.values()) {
             if (detector.isInstalled(service)) {
                 installed.add(service);
             }
         }
 
-        var assigned = assign(tunnels);
+        var enabled = EnumSet.noneOf(Service.class);
+        for (var service : Service.values()) {
+            if (isEnabled(service)) {
+                enabled.add(service);
+            }
+        }
+
+        var assigned = TunnelAssigner.assign(tunnels, savedIds, installed, enabled);
+        assigned.forEach((service, tunnel) -> save(service, tunnel.id()));
         var nextRoutes = new HashMap<Long, TunnelRoute>();
         var nextStatuses = new EnumMap<Service, Status>(Service.class);
         var domains = new ArrayList<String>();
@@ -196,7 +202,7 @@ public class ServiceTunnels implements Runnable {
         boolean pending = false;
 
         for (var tunnel : tunnels) {
-            nextRoutes.put(tunnel.internalId, MINECRAFT_JAVA.equals(tunnel.type) ? TunnelRoute.MINECRAFT_JAVA : TunnelRoute.BLOCKED);
+            nextRoutes.put(tunnel.internalId(), MINECRAFT_JAVA.equals(tunnel.type()) ? TunnelRoute.MINECRAFT_JAVA : TunnelRoute.BLOCKED);
         }
 
         for (var service : installed) {
@@ -220,35 +226,42 @@ public class ServiceTunnels implements Runnable {
                 nextStatuses.put(service, new Status(message == null ? "creating tunnel" : message, null));
                 continue;
             }
-            if (tunnel.pending != null) {
+            if (tunnel.pending() != null) {
                 pending = true;
                 nextStatuses.put(service, new Status(
                         service.isHttps()
                                 ? "waiting for a domain, add one to the gateway at https://playit.gg/account/details/gateways/list"
-                                : "waiting for an address: " + tunnel.pending,
+                                : "waiting for an address: " + tunnel.pending(),
                         null
                 ));
                 continue;
             }
-            if (tunnel.disabledReason != null) {
-                nextStatuses.put(service, new Status("tunnel is " + tunnel.disabledReason, null));
+            if (tunnel.disabledReason() != null) {
+                nextStatuses.put(service, new Status("tunnel is " + tunnel.disabledReason(), null));
                 continue;
             }
 
-            var type = service.isHttps() ? TunnelRoute.Type.HTTPS : TunnelRoute.Type.UDP;
-            nextRoutes.put(tunnel.internalId, new TunnelRoute(type, detected.address(), tunnel.addresses));
+            nextRoutes.put(tunnel.internalId(), route(service, detected, tunnel));
             nextStatuses.put(service, switch (service) {
                 case SIMPLE_VOICE_CHAT -> {
-                    nextVoiceChatAddress = tunnel.addresses.get(0);
-                    yield new Status("online", tunnel.addresses.get(0));
+                    nextVoiceChatAddress = tunnel.addresses().get(0);
+                    yield new Status("online", tunnel.addresses().get(0));
                 }
                 case GEYSER -> geyserStatus(tunnel);
                 case DYNMAP, BLUEMAP -> {
-                    if (plugin.getConfig().getBoolean("service-tunnels.https-certificates", true)) {
-                        domains.addAll(tunnel.addresses);
-                        certificates.loadStored(tunnel.addresses);
+                    var serviceDomains = new ArrayList<>(tunnel.addresses());
+                    for (var other : tunnels) {
+                        /* several tunnels can be pointed at the same service on the website */
+                        if (other != tunnel && other.chosen() == service && other.pending() == null && other.disabledReason() == null) {
+                            nextRoutes.put(other.internalId(), route(service, detected, other));
+                            serviceDomains.addAll(other.addresses());
+                        }
                     }
-                    var domain = tunnel.addresses.get(0);
+                    if (plugin.getConfig().getBoolean("service-tunnels.https-certificates", true)) {
+                        domains.addAll(serviceDomains);
+                        certificates.loadStored(serviceDomains);
+                    }
+                    var domain = tunnel.addresses().get(0);
                     yield certificates.hasCertificate(domain)
                             ? new Status("online", "https://" + domain)
                             : new Status("online without HTTPS certificate", "http://" + domain);
@@ -273,6 +286,21 @@ public class ServiceTunnels implements Runnable {
         return pending;
     }
 
+    private static TunnelRoute route(Service service, ServiceDetector.Detected detected, Tunnel tunnel) {
+        if (service.isHttps()) {
+            return TunnelRoute.https(detected.address(), tunnel.addresses(), detected.trustsLoopback());
+        }
+        UdpEndpoint endpoint = null;
+        if (service == Service.SIMPLE_VOICE_CHAT) {
+            try {
+                endpoint = VoiceChatHook.endpoint();
+            } catch (LinkageError ignore) {
+                /* a version without this API, players keep a loopback address */
+            }
+        }
+        return TunnelRoute.udp(detected.address(), endpoint);
+    }
+
     private boolean isEnabled(Service service) {
         var config = plugin.getConfig();
         return config.getBoolean("service-tunnels.enabled", true)
@@ -291,58 +319,22 @@ public class ServiceTunnels implements Runnable {
             var addresses = new LinkedHashSet<String>();
             var previous = tunnels.get(tunnel.id());
             if (previous != null) {
-                addresses.addAll(previous.addresses);
+                addresses.addAll(previous.addresses());
             }
             var address = tunnel.display_address();
             if (!Service.DYNMAP.tunnelType.getValue().equals(tunnel.tunnel_type()) || DOMAIN.matcher(address).matches()) {
                 addresses.add(address);
             }
             if (!addresses.isEmpty()) {
-                tunnels.put(tunnel.id(), new Tunnel(tunnel.id(), tunnel.internal_id(), tunnel.name(), tunnel.tunnel_type(), List.copyOf(addresses), tunnel.disabled_reason(), null));
+                tunnels.put(tunnel.id(), new Tunnel(tunnel.id(), tunnel.internal_id(), tunnel.name(), tunnel.tunnel_type(), List.copyOf(addresses), tunnel.disabled_reason(), null, TunnelAssigner.chosenService(tunnel.agent_config())));
             }
         }
 
         var all = new ArrayList<>(tunnels.values());
         for (AgentPendingTunnelV1 tunnel : success.data().pending()) {
-            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), tunnel.tunnel_type(), List.of(), null, tunnel.status_msg()));
+            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), tunnel.tunnel_type(), List.of(), null, tunnel.status_msg(), null));
         }
         return all;
-    }
-
-    /** Decides which tunnel belongs to which service: first by the saved id, then by name, then by type. */
-    private Map<Service, Tunnel> assign(List<Tunnel> tunnels) {
-        var assigned = new EnumMap<Service, Tunnel>(Service.class);
-        Set<String> taken = new HashSet<>();
-
-        for (int pass = 0; pass < 3; pass++) {
-            for (var service : Service.values()) {
-                if (assigned.containsKey(service) || pass != 0 && !detector.isInstalled(service)) {
-                    continue;
-                }
-                for (var tunnel : tunnels) {
-                    if (!service.tunnelType.getValue().equals(tunnel.type) || taken.contains(tunnel.id)) {
-                        continue;
-                    }
-                    boolean match = switch (pass) {
-                        case 0 -> tunnel.id.equals(savedIds.get(service));
-                        case 1 -> tunnel.name.equalsIgnoreCase(service.label);
-                        default -> isEnabled(service) && !isNamedAfterService(tunnel);
-                    };
-                    if (match) {
-                        assigned.put(service, tunnel);
-                        taken.add(tunnel.id);
-                        save(service, tunnel.id);
-                        break;
-                    }
-                }
-            }
-        }
-
-        return assigned;
-    }
-
-    private static boolean isNamedAfterService(Tunnel tunnel) {
-        return Arrays.stream(Service.values()).anyMatch(service -> service.label.equalsIgnoreCase(tunnel.name));
     }
 
     private void save(Service service, String tunnelId) {
@@ -374,12 +366,14 @@ public class ServiceTunnels implements Runnable {
 
         /* run data is cached by the API, so a tunnel that was just created can be missing from it */
         for (var tunnel : listTunnels()) {
-            if (tunnel.tunnel_type() != service.tunnelType) {
+            var chosen = tunnel.origin() instanceof AccountTunnelOrigin.Agent origin
+                    ? TunnelAssigner.chosenService(origin.details().config_data()) : null;
+            if (tunnel.tunnel_type() != service.tunnelType || chosen != null && chosen != service) {
                 continue;
             }
             boolean belongsToOther = savedIds.entrySet().stream()
                     .anyMatch(entry -> entry.getKey() != service && entry.getValue().equals(tunnel.id()));
-            if (!belongsToOther && (!service.isHttps() || tunnel.id().equals(savedIds.get(service)) || service.label.equalsIgnoreCase(tunnel.name()))) {
+            if (chosen == service && service.isHttps() || !belongsToOther && (!service.isHttps() || tunnel.id().equals(savedIds.get(service)) || service.label.equalsIgnoreCase(tunnel.name()))) {
                 save(service, tunnel.id());
                 return null;
             }
@@ -392,11 +386,15 @@ public class ServiceTunnels implements Runnable {
         }
         nextCreate.put(service, now + CREATE_RETRY_MS);
 
+        var config = service.isHttps()
+                ? new AgentTunnelConfig(List.of(new AgentTunnelAttr(TunnelAssigner.SERVICE_FIELD, service.id)))
+                : new AgentTunnelConfig();
+
         log.info("creating tunnel for " + service.label);
         var result = api.v1TunnelsCreate(new ReqTunnelsCreateV1(
                 service.label,
                 new TunnelProtocol.TunnelTypeDetail(service.tunnelType),
-                new AccountTunnelOriginCreate.Agent(new AgentOrigin(agentId, new AgentTunnelConfig())),
+                new AccountTunnelOriginCreate.Agent(new AgentOrigin(agentId, config)),
                 endpoint,
                 true,
                 null
@@ -439,11 +437,11 @@ public class ServiceTunnels implements Runnable {
 
     private Status geyserStatus(Tunnel tunnel) {
         /* players always join on 19132, where the signaling service listens */
-        var publicAddress = tunnel.addresses.get(0).replaceAll(":\\d+$", "");
+        var publicAddress = tunnel.addresses().get(0).replaceAll(":\\d+$", "");
         try {
             String token = null;
             for (var details : listTunnels()) {
-                if (details.id().equals(tunnel.id)) {
+                if (details.id().equals(tunnel.id())) {
                     token = details.nethernet_token();
                     var domain = hostname(details);
                     publicAddress = domain == null ? publicAddress : domain;

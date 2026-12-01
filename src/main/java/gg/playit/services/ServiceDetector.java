@@ -24,7 +24,7 @@ public class ServiceDetector {
     }
 
     /** The result of looking for one service. A service without an address cannot have a tunnel, for the given reason. */
-    public record Detected(InetSocketAddress address, String problem) {
+    public record Detected(InetSocketAddress address, String problem, boolean trustsLoopback) {
         static Detected at(String host, int port) throws IOException {
             if (port < 1 || 65535 < port) {
                 return problem("invalid port " + port);
@@ -33,11 +33,11 @@ public class ServiceDetector {
             if (ip == null || ip.isAnyLocalAddress()) {
                 ip = InetAddress.getByName("127.0.0.1");
             }
-            return new Detected(new InetSocketAddress(ip, port), null);
+            return new Detected(new InetSocketAddress(ip, port), null, false);
         }
 
         static Detected problem(String problem) {
-            return new Detected(null, problem);
+            return new Detected(null, problem, false);
         }
     }
 
@@ -100,7 +100,8 @@ public class ServiceDetector {
         if (config.getBoolean("disable-webserver", false)) {
             return Detected.problem("its web server is disabled");
         }
-        return Detected.at(config.getString("webserver-bindaddress"), config.getInt("webserver-port", 8123));
+        var detected = Detected.at(config.getString("webserver-bindaddress"), config.getInt("webserver-port", 8123));
+        return new Detected(detected.address, detected.problem, config.getStringList("trusted-proxies").contains("127.0.0.1"));
     }
 
     private Detected detectBlueMap() throws IOException {

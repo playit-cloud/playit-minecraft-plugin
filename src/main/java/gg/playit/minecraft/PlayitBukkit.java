@@ -5,6 +5,7 @@ import gg.playit.api.ApiClientException;
 import gg.playit.api.model.ApiSuccess;
 import gg.playit.api.model.response.AgentNotice;
 import gg.playit.api.model.response.WebSession;
+import gg.playit.services.GeyserHook;
 import gg.playit.services.Service;
 import gg.playit.services.VoiceChatHook;
 import io.netty.channel.EventLoopGroup;
@@ -33,6 +34,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
     private final Object managerSync = new Object();
     private volatile PlayitManager playitManager;
     private volatile PlayitPipelineInjector pipelineInjector;
+    private GeyserHook geyserHook;
 
     Server server;
 
@@ -74,6 +76,8 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         }
 
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            registerGeyserHook();
+
             try {
                 pipelineInjector = PlayitPipelineInjector.inject(server);
                 log.info("playit header decoder injected into server pipeline");
@@ -102,6 +106,18 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                     player.sendMessage(ChatColor.RED + "URL:" + ChatColor.RESET + " " + notice.resolve_link());
                 }
             }
+        }
+    }
+
+    private void registerGeyserHook() {
+        if (!server.getPluginManager().isPluginEnabled(Service.GEYSER.pluginName)) {
+            return;
+        }
+        try {
+            var geyser = server.getPluginManager().getPlugin(Service.GEYSER.pluginName);
+            geyserHook = new GeyserHook(this, geyser.getClass().getClassLoader());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            log.warning("cannot give Geyser the real address of Bedrock players: " + e);
         }
     }
 
@@ -443,6 +459,10 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (geyserHook != null) {
+            geyserHook.unregister();
+            geyserHook = null;
+        }
         if (pipelineInjector != null) {
             pipelineInjector.remove();
             pipelineInjector = null;

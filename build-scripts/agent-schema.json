@@ -4,6 +4,14 @@
     { "tunnel_type": { "name": "tunnel-type", "details": "minecraft-java" }, "schema": { "fields": {} } },
     { "tunnel_type": { "name": "tunnel-type", "details": "mc-simple-voice-chat" }, "schema": { "fields": {} } },
     { "tunnel_type": { "name": "tunnel-type", "details": "nethernet" }, "schema": { "fields": {} } },
-    { "tunnel_type": { "name": "tunnel-type", "details": "https" }, "schema": { "fields": {} } }
+    { "tunnel_type": { "name": "tunnel-type", "details": "https" }, "schema": { "fields": {
+      "service": {
+        "label": "Website",
+        "description": "Which plugin the tunnel is for. Picked automatically when not set.",
+        "value_type": "String",
+        "allow_null": true,
+        "variants": ["bluemap", "dynmap"]
+      }
+    } } }
   ]
 }

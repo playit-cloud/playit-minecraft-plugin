@@ -144,7 +144,8 @@ public class UdpTunnel {
         var expired = new ArrayList<Client>();
         for (var client : clients.values()) {
             var route = routes.apply(client.key.tunnelId);
-            boolean current = route != null && route.type() == TunnelRoute.Type.UDP && route.target().equals(client.target);
+            boolean current = route != null && route.type() == TunnelRoute.Type.UDP && route.target().equals(client.target)
+                    && (client.endpoint != null || route.endpoint() == null || !route.endpoint().isRunning());
             if (!current || CLIENT_TIMEOUT_MS < now - client.lastFromTunnel || CLIENT_TIMEOUT_MS < now - client.lastFromLocal) {
                 expired.add(client);
             }
@@ -172,13 +173,31 @@ public class UdpTunnel {
 
         var key = new ClientKey(flow.src(), flow.dst(), flow.tunnelId());
         var client = clients.get(key);
+        if (client != null && client.endpoint != null) {
+            client.lastFromTunnel = System.currentTimeMillis();
+            client.flow = flow;
+            if (client.sendToEndpoint(content.copy(content.readerIndex(), content.readableBytes() - flow.length()))) {
+                return;
+            }
+            clients.remove(key);
+            client.close();
+            client = null;
+        }
         if (client == null) {
             var route = routes.apply(flow.tunnelId());
             if (route == null || route.type() != TunnelRoute.Type.UDP || flow.portOffset() != 0 || !allowNewClient()) {
                 return;
             }
-            client = new Client(key, route.target());
+            client = new Client(key, route);
             clients.put(key, client);
+
+            if (client.endpoint != null) {
+                client.flow = flow;
+                if (client.sendToEndpoint(content.copy(content.readerIndex(), content.readableBytes() - flow.length()))) {
+                    return;
+                }
+                client.endpoint = null;
+            }
             client.connect(LocalAddress.bindFor(flow.src().getAddress(), route.target()));
         }
 
@@ -204,6 +223,8 @@ public class UdpTunnel {
     private class Client extends SimpleChannelInboundHandler<DatagramPacket> {
         private final ClientKey key;
         private final InetSocketAddress target;
+        private UdpEndpoint endpoint;
+        private InetSocketAddress localAddress;
         private UdpFlow flow;
         private Channel local;
         private boolean clientClosed;
@@ -211,9 +232,29 @@ public class UdpTunnel {
         private long lastFromTunnel = System.currentTimeMillis();
         private long lastFromLocal = System.currentTimeMillis();
 
-        private Client(ClientKey key, InetSocketAddress target) {
+        private Client(ClientKey key, TunnelRoute route) {
             this.key = key;
-            this.target = target;
+            this.target = route.target();
+            this.endpoint = route.endpoint();
+        }
+
+        private boolean sendToEndpoint(ByteBuf payload) {
+            var data = new byte[payload.readableBytes()];
+            payload.readBytes(data);
+            payload.release();
+            return endpoint.receive(key.src, data, reply -> loop.execute(() -> {
+                lastFromLocal = System.currentTimeMillis();
+                sendToTunnel(Unpooled.wrappedBuffer(reply));
+            }));
+        }
+
+        private void sendToTunnel(ByteBuf payload) {
+            if (channel != null && flow != null && !clientClosed) {
+                var out = Unpooled.wrappedBuffer(payload, Unpooled.wrappedBuffer(flow.replyFooter()));
+                channel.writeAndFlush(new DatagramPacket(out, tunnelAddress));
+            } else {
+                payload.release();
+            }
         }
 
         private void connect(InetSocketAddress bind) {
@@ -238,7 +279,11 @@ public class UdpTunnel {
                         local = future.channel();
                         if (clientClosed) {
                             local.close();
-                        } else if (firstPacket != null) {
+                            return;
+                        }
+                        localAddress = (InetSocketAddress) local.localAddress();
+                        TrueAddresses.add(localAddress, key.src);
+                        if (firstPacket != null) {
                             local.writeAndFlush(firstPacket);
                             firstPacket = null;
                         }
@@ -257,6 +302,9 @@ public class UdpTunnel {
 
         private void close() {
             clientClosed = true;
+            if (localAddress != null) {
+                TrueAddresses.remove(localAddress, key.src);
+            }
             if (local != null) {
                 local.close();
             }
@@ -275,10 +323,7 @@ public class UdpTunnel {
         @Override
         protected void channelRead0(ChannelHandlerContext ctx, DatagramPacket packet) {
             lastFromLocal = System.currentTimeMillis();
-            if (channel != null && flow != null) {
-                var out = Unpooled.wrappedBuffer(packet.content().retain(), Unpooled.wrappedBuffer(flow.replyFooter()));
-                channel.writeAndFlush(new DatagramPacket(out, tunnelAddress));
-            }
+            sendToTunnel(packet.content().retain());
         }
 
         @Override

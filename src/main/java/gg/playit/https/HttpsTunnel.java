@@ -233,13 +233,14 @@ public class HttpsTunnel {
 
     /** Connects to the local server and relays in both directions, reading only as fast as the other side accepts. */
     private class ProxyHandler extends ChannelInboundHandlerAdapter {
+        private final HttpRequestRewriter rewriter = new HttpRequestRewriter(client.getAddress(), tls ? "https" : "http");
         private Channel local;
         private ByteBuf early;
 
         @Override
         public void handlerAdded(ChannelHandlerContext ctx) {
             ctx.channel().config().setAutoRead(false);
-            connect(ctx, LocalAddress.bindFor(client.getAddress(), route.target()));
+            connect(ctx, route.trustsLoopback() ? null : LocalAddress.bindFor(client.getAddress(), route.target()));
         }
 
         private void connect(ChannelHandlerContext ctx, InetSocketAddress bind) {
@@ -280,7 +281,22 @@ public class HttpsTunnel {
 
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
-            var data = (ByteBuf) msg;
+            var received = (ByteBuf) msg;
+            var data = ctx.alloc().buffer(received.readableBytes() + 256);
+            try {
+                rewriter.rewrite(received, data);
+            } catch (HttpRequestRewriter.BadRequest e) {
+                data.release();
+                ctx.close();
+                return;
+            } finally {
+                received.release();
+            }
+            if (!data.isReadable()) {
+                data.release();
+                return;
+            }
+
             if (local == null) {
                 early = early == null ? data : Unpooled.wrappedBuffer(early, data);
                 return;
