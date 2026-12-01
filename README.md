@@ -81,7 +81,7 @@ Requires Java 17+ and [Gradle](https://gradle.org/).
 ./gradlew build
 ```
 
-The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-1.0.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
+The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-1.1.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
 
 ### Releasing a version
 
