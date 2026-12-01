@@ -9,6 +9,9 @@ public class ControlRequestWriter {
     /** AgentKeepAliveV1 request id */
     private static final int KEEP_ALIVE_ID = 3;
 
+    /** SetupUdpChannelV1 request id */
+    private static final int SETUP_UDP_CHANNEL_ID = 4;
+
     public static RequestBodyWriter requestId(ByteBuffer out, long id) {
         out.order(ByteOrder.BIG_ENDIAN);
         out.putLong(id);
@@ -42,6 +45,12 @@ public class ControlRequestWriter {
 
         public void keepAlive(AgentSessionId sessionId) {
             out.putInt(KEEP_ALIVE_ID);
+            sessionId.writeTo(out);
+            this.out = null;
+        }
+
+        public void setupUdpChannel(AgentSessionId sessionId) {
+            out.putInt(SETUP_UDP_CHANNEL_ID);
             sessionId.writeTo(out);
             this.out = null;
         }

@@ -1,0 +1,116 @@
+package gg.playit.services;
+
+import org.bukkit.Server;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+import java.util.regex.Pattern;
+
+/** Finds supported plugins on this server and where they listen. */
+public class ServiceDetector {
+    private static final Pattern BLUEMAP_ENABLED = Pattern.compile("(?m)^\\s*\"?enabled\"?\\s*[:=]\\s*\"?(\\w+)");
+    private static final Pattern BLUEMAP_PORT = Pattern.compile("(?m)^\\s*\"?port\"?\\s*[:=]\\s*\"?(\\d+)");
+    private static final Pattern BLUEMAP_IP = Pattern.compile("(?m)^\\s*\"?ip\"?\\s*[:=]\\s*\"?([0-9A-Fa-f.:]+)");
+
+    private final Server server;
+
+    public ServiceDetector(Server server) {
+        this.server = server;
+    }
+
+    /** The result of looking for one service. A service without an address cannot have a tunnel, for the given reason. */
+    public record Detected(InetSocketAddress address, String problem) {
+        static Detected at(String host, int port) throws IOException {
+            if (port < 1 || 65535 < port) {
+                return problem("invalid port " + port);
+            }
+            var ip = host == null || host.isBlank() || host.equals("*") ? null : InetAddress.getByName(host.trim());
+            if (ip == null || ip.isAnyLocalAddress()) {
+                ip = InetAddress.getByName("127.0.0.1");
+            }
+            return new Detected(new InetSocketAddress(ip, port), null);
+        }
+
+        static Detected problem(String problem) {
+            return new Detected(null, problem);
+        }
+    }
+
+    public boolean isInstalled(Service service) {
+        return server.getPluginManager().isPluginEnabled(service.pluginName);
+    }
+
+    /** Returns null when the plugin is not installed or not enabled. */
+    public Detected detect(Service service) {
+        if (!isInstalled(service)) {
+            return null;
+        }
+
+        try {
+            return switch (service) {
+                case SIMPLE_VOICE_CHAT -> detectVoiceChat();
+                case GEYSER -> detectGeyser();
+                case DYNMAP -> detectDynmap();
+                case BLUEMAP -> detectBlueMap();
+            };
+        } catch (Exception e) {
+            return Detected.problem("could not read its configuration: " + e);
+        }
+    }
+
+    public Path dataFolder(Service service) {
+        return server.getPluginManager().getPlugin(service.pluginName).getDataFolder().toPath();
+    }
+
+    private Detected detectVoiceChat() throws IOException {
+        var properties = new Properties();
+        try (var in = Files.newInputStream(dataFolder(Service.SIMPLE_VOICE_CHAT).resolve("voicechat-server.properties"))) {
+            properties.load(in);
+        }
+
+        if (!properties.getProperty("voice_host", "").isBlank()) {
+            return Detected.problem("voice_host is set in voicechat-server.properties, clear it to use a playit tunnel");
+        }
+
+        int port = Integer.parseInt(properties.getProperty("port", "24454").trim());
+        /* the voice chat default is to bind to the same address as the Minecraft server */
+        var bind = properties.getProperty("bind_address", "").trim();
+        return Detected.at(bind.isEmpty() ? server.getIp() : bind, port == -1 ? server.getPort() : port);
+    }
+
+    private Detected detectGeyser() throws IOException {
+        var config = new GeyserConfig(dataFolder(Service.GEYSER).resolve("config.yml"));
+        if (!config.supportsNetherNet()) {
+            return Detected.problem("this version of Geyser does not support NetherNet, update Geyser");
+        }
+        if (config.usesOtherSignaling()) {
+            return Detected.problem("Geyser is already registered with another NetherNet signaling service");
+        }
+        return Detected.at(config.address(), config.netherNetPort());
+    }
+
+    private Detected detectDynmap() throws IOException {
+        var file = dataFolder(Service.DYNMAP).resolve("configuration.txt");
+        var config = YamlConfiguration.loadConfiguration(file.toFile());
+        if (config.getBoolean("disable-webserver", false)) {
+            return Detected.problem("its web server is disabled");
+        }
+        return Detected.at(config.getString("webserver-bindaddress"), config.getInt("webserver-port", 8123));
+    }
+
+    private Detected detectBlueMap() throws IOException {
+        var config = Files.readString(dataFolder(Service.BLUEMAP).resolve("webserver.conf"));
+        var enabled = BLUEMAP_ENABLED.matcher(config);
+        if (enabled.find() && enabled.group(1).equals("false")) {
+            return Detected.problem("its web server is disabled");
+        }
+        var port = BLUEMAP_PORT.matcher(config);
+        var ip = BLUEMAP_IP.matcher(config);
+        return Detected.at(ip.find() ? ip.group(1) : null, port.find() ? Integer.parseInt(port.group(1)) : 8100);
+    }
+}

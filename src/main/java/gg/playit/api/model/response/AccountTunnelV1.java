@@ -22,5 +22,7 @@ public record AccountTunnelV1(
     AccountTunnelOrigin origin,
     List<PortAllocationRequest> port_allocation_requests,
     List<PublicAllocation> public_allocations,
-    List<ConnectAddress> connect_addresses
+    List<ConnectAddress> connect_addresses,
+    /* lets its holder register as this tunnel's NetherNet host, never log it */
+    String nethernet_token
 ) {}

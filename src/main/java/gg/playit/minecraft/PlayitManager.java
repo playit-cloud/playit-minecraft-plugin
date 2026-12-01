@@ -18,13 +18,19 @@ import gg.playit.api.model.response.AgentTunnelConfig;
 import gg.playit.api.model.response.ConnectAddress;
 import gg.playit.api.model.response.WebSession;
 import gg.playit.control.PlayitControlChannel;
+import gg.playit.https.CertificateManager;
+import gg.playit.https.HttpsTunnel;
 import gg.playit.messages.ControlFeedReader;
+import gg.playit.services.ServiceTunnels;
+import gg.playit.tunnel.TunnelRoute;
+import gg.playit.tunnel.UdpTunnel;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.security.GeneralSecurityException;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -49,6 +55,7 @@ public class PlayitManager implements Runnable {
 
     private final PlayitKeysSetup setup;
     private volatile PlayitKeysSetup.PlayitKeys keys;
+    private volatile ServiceTunnels serviceTunnels;
 
     public boolean isGuest() {
         return keys != null && keys.isGuest;
@@ -63,6 +70,11 @@ public class PlayitManager implements Runnable {
             return null;
         }
         return keys.tunnelAddress;
+    }
+
+    /** Null until the agent is set up. */
+    public ServiceTunnels getServiceTunnels() {
+        return serviceTunnels;
     }
 
     public AgentNotice getNotice() {
@@ -196,6 +208,32 @@ public class PlayitManager implements Runnable {
             return;
         }
 
+        CertificateManager certificates;
+        try {
+            certificates = new CertificateManager(plugin.getDataFolder());
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("TLS is not available", e);
+        }
+
+        var services = new ServiceTunnels(plugin, keys.secretKey, keys.agentId, certificates);
+        var udp = new UdpTunnel(plugin.eventGroup, services::route);
+        serviceTunnels = services;
+
+        var servicesThread = new Thread(services, "playit-services");
+        servicesThread.setDaemon(true);
+
+        try {
+            connect(services, servicesThread, certificates, udp);
+        } finally {
+            services.close();
+            certificates.close();
+            udp.close();
+        }
+    }
+
+    private void connect(ServiceTunnels services, Thread servicesThread, CertificateManager certificates, UdpTunnel udp) {
+        long lastUdpRequest = 0;
+
         while (state.get() == STATE_CONNECTING) {
             try (PlayitControlChannel channel = PlayitControlChannel.setup(keys.secretKey, PlayitConstants.MINECRAFT_AGENT_VERSION)) {
                 state.compareAndSet(STATE_CONNECTING, STATE_ONLINE);
@@ -206,12 +244,36 @@ public class PlayitManager implements Runnable {
                     plugin.broadcast(keys.tunnelAddress);
                 }
 
+                /* started after the Java tunnel exists, so a new agent creates one tunnel at a time */
+                if (servicesThread.getState() == Thread.State.NEW) {
+                    servicesThread.start();
+                }
+
                 while (state.get() == STATE_ONLINE) {
+                    var now = System.currentTimeMillis();
+                    if (services.hasUdpRoute() && udp.needsDetails() && 5_000 <= now - lastUdpRequest) {
+                        lastUdpRequest = now;
+                        channel.requestUdpChannel();
+                    }
+
                     var messageOpt = channel.update();
                     if (messageOpt.isPresent()) {
                         var feedMessage = messageOpt.get();
 
-                        if (feedMessage instanceof ControlFeedReader.NewClient newClient) {
+                        if (feedMessage instanceof ControlFeedReader.UdpChannelDetails details) {
+                            udp.update(details);
+                        } else if (feedMessage instanceof ControlFeedReader.NewClient newClient) {
+                            var route = services.route(newClient.tunnelId);
+                            if (route == null) {
+                                /* a tunnel that was just created, until it is known it can only be the Java tunnel */
+                                services.requestRefresh();
+                            } else if (route.type() != TunnelRoute.Type.MINECRAFT_JAVA) {
+                                if (route.type() == TunnelRoute.Type.HTTPS) {
+                                    startHttpsTunnel(newClient, route, certificates);
+                                }
+                                continue;
+                            }
+
                             log.info("got new client: " + feedMessage);
 
                             var key = newClient.peerAddr + "-" + newClient.connectAddr;
@@ -260,6 +322,14 @@ public class PlayitManager implements Runnable {
                     log.info("invalid auth, done trying");
                 }
             }
+        }
+    }
+
+    private void startHttpsTunnel(ControlFeedReader.NewClient client, TunnelRoute route, CertificateManager certificates) throws IOException {
+        var key = client.peerAddr + "-" + client.connectAddr;
+        if (tracker.addConnection(key)) {
+            new HttpsTunnel(plugin.eventGroup, certificates, route, client.peerAddr.toAddress(), client.portOffset)
+                    .start(client.claimAddress.toAddress(), client.claimToken, () -> tracker.removeConnection(key));
         }
     }
 

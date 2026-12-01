@@ -1,2 +1,31 @@
 mc-timeout-sec: 30
 agent-secret: ""
+
+# Tunnels for other plugins on this server. A tunnel is only created when the plugin is installed.
+# Disabling one stops its traffic, but does not delete a tunnel that already exists on playit.gg.
+service-tunnels:
+  # Turns the tunnels for all other plugins on or off. The Minecraft Java tunnel is not affected.
+  enabled: true
+
+  simple-voice-chat:
+    enabled: true
+
+  # Minecraft Bedrock (NetherNet) tunnel, requires Playit Premium.
+  geyser:
+    enabled: true
+    # Adds the NetherNet tunnel to Geyser's config.yml. The previous file is kept as config.yml.before-playit.
+    configure-geyser: true
+
+  # HTTPS tunnels require Playit Premium and a gateway with a domain, see https://playit.gg/account/details/gateways/list
+  # Set gateway-id, or create an HTTPS tunnel for this agent on playit.gg. Each map needs its own gateway.
+  dynmap:
+    enabled: true
+    gateway-id: ""
+
+  bluemap:
+    enabled: true
+    gateway-id: ""
+
+  # Requests Let's Encrypt certificates for HTTPS tunnels, which accepts the terms at https://letsencrypt.org/repository/
+  # Without a certificate, maps are only reachable over HTTP.
+  https-certificates: true

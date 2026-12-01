@@ -121,6 +121,13 @@ public class PlayitControlChannel implements Closeable {
         this.sendPacket();
     }
 
+    /** Asks for the token and address of the UDP channel. The response is a UdpChannelDetails feed message. */
+    public void requestUdpChannel() throws IOException {
+        sendBuffer.clear();
+        ControlRequestWriter.requestId(sendBuffer, 300).setupUdpChannel(this.registered.id);
+        this.sendPacket();
+    }
+
     private void sendPacket() throws IOException {
         DatagramPacket p = new DatagramPacket(sendBuffer.array(), sendBuffer.arrayOffset(), sendBuffer.position());
         p.setAddress(this.controlAddress);

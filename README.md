@@ -26,13 +26,28 @@ Contributions welcome!
 
 ### Plugins
 
-| Plugin | Playit works |
-| ------ | ------------ |
-| [Geysermc](https://geysermc.org/) | 🚧 |
-| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | 🚧 |
-| [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ |
+When one of these plugins is installed, the playit plugin creates a tunnel for it.
 
+| Plugin | Tunnel | Setup |
+| ------ | ------ | ----- |
+| [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) | Simple Voice Chat | Automatic. Players are sent the tunnel address. Skipped when `voice_host` is set. |
+| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
+| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Needs a gateway, see below. |
+| [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Needs a gateway, see below. |
+| [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
+HTTPS tunnels need a gateway with a domain from your playit.gg account. Either [create an HTTPS tunnel](https://playit.gg/account/setup/new-tunnel) for the plugin's agent, or set `service-tunnels.dynmap.gateway-id` or `service-tunnels.bluemap.gateway-id` in `plugins/playit-gg/config.yml`. Each map needs its own gateway. Let's Encrypt certificates are requested and renewed by the plugin.
+
+### Turning tunnels off
+
+| Command | Effect |
+| ------- | ------ |
+| `/playit tunnel list` | Shows the status and address of every tunnel |
+| `/playit tunnel disable all` | Turns off the tunnels of all other plugins |
+| `/playit tunnel disable <service>` | Turns off one: `simple-voice-chat`, `geyser`, `dynmap` or `bluemap` |
+| `/playit tunnel enable <all or service>` | Turns them back on |
+
+The same settings are in `config.yml` under `service-tunnels`. Disabling stops traffic, the tunnel itself can be deleted on playit.gg.
 
 ## Developer
 
@@ -44,7 +59,15 @@ Requires Java 17+ and [Gradle](https://gradle.org/).
 ./gradlew build
 ```
 
-The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-0.2.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
+The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-1.0.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
+
+### Releasing a version
+
+Every version has to be registered with playit.gg, with the tunnel types it supports (`build-scripts/agent-schema.json`):
+
+```bash
+PLAYIT_API_KEY=... build-scripts/submit-release.sh
+```
 
 ### Other links
 * https://www.spigotmc.org/resources/playit-gg.105566/

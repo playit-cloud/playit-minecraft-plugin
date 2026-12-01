@@ -26,7 +26,10 @@ public enum TunnelCreateErrorV1 {
     GatewayAlreadyHasTunnelType("GatewayAlreadyHasTunnelType"),
     GatewayDoesNotSupportTunnelType("GatewayDoesNotSupportTunnelType"),
     TunnelTypeBlockedOnRegion("TunnelTypeBlockedOnRegion"),
-    InvalidSoftwareDescription("InvalidSoftwareDescription");
+    InvalidSoftwareDescription("InvalidSoftwareDescription"),
+    AccountHasFlaggedTunnel("AccountHasFlaggedTunnel"),
+    AccountTunnelLimitReached("AccountTunnelLimitReached"),
+    AccountUnassignedTunnelLimitReached("AccountUnassignedTunnelLimitReached");
 
     private final String value;
 
