@@ -1,7 +1,9 @@
 package gg.playit.services;
 
+import io.netty.channel.Channel;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -24,7 +26,7 @@ public class ServiceDetector {
     }
 
     /** The result of looking for one service. A service without an address cannot have a tunnel, for the given reason. */
-    public record Detected(InetSocketAddress address, String problem, boolean trustsLoopback) {
+    public record Detected(InetSocketAddress address, String problem, boolean trustsLoopback, boolean proxyProtocol) {
         static Detected at(String host, int port) throws IOException {
             if (port < 1 || 65535 < port) {
                 return problem("invalid port " + port);
@@ -33,16 +35,17 @@ public class ServiceDetector {
             if (ip == null || ip.isAnyLocalAddress()) {
                 ip = InetAddress.getByName("127.0.0.1");
             }
-            return new Detected(new InetSocketAddress(ip, port), null, false);
+            return new Detected(new InetSocketAddress(ip, port), null, false, false);
         }
 
         static Detected problem(String problem) {
-            return new Detected(null, problem, false);
+            return new Detected(null, problem, false, false);
         }
     }
 
     public boolean isInstalled(Service service) {
-        return server.getPluginManager().isPluginEnabled(service.pluginName);
+        var plugin = plugin(service);
+        return plugin != null && plugin.isEnabled();
     }
 
     /** Returns null when the plugin is not installed or not enabled. */
@@ -57,6 +60,13 @@ public class ServiceDetector {
                 case GEYSER -> detectGeyser();
                 case DYNMAP -> detectDynmap();
                 case BLUEMAP -> detectBlueMap();
+                case VOTIFIER -> detectInConfig(service, "host", "port");
+                case VOTIFIER_PLUS -> {
+                    var detected = detectInConfig(service, "host", "port");
+                    yield new Detected(detected.address, detected.problem, false, VotifierPlusConfig.isTrusted(plugin(service)));
+                }
+                case VOTE_SPEED -> detectVoteSpeed();
+                case JEX_VOTE -> detectInConfig(service, "votifier.host", "votifier.port");
             };
         } catch (Exception e) {
             return Detected.problem("could not read its configuration: " + e);
@@ -64,7 +74,47 @@ public class ServiceDetector {
     }
 
     public Path dataFolder(Service service) {
-        return server.getPluginManager().getPlugin(service.pluginName).getDataFolder().toPath();
+        return plugin(service).getDataFolder().toPath();
+    }
+
+    private Plugin plugin(Service service) {
+        var plugin = server.getPluginManager().getPlugin(service.pluginName);
+        /* the lookup also finds plugins that declare to provide another one, like VotifierPlus does for Votifier */
+        return plugin != null && plugin.getName().equals(service.pluginName) ? plugin : null;
+    }
+
+    private Detected detectInConfig(Service service, String host, String port) throws IOException {
+        var config = YamlConfiguration.loadConfiguration(dataFolder(service).resolve("config.yml").toFile());
+        if (!config.contains(port)) {
+            return Detected.problem("its config.yml has no " + port);
+        }
+        if (config.getInt(port) < 1) {
+            return Detected.problem("its vote listener is turned off");
+        }
+        return Detected.at(config.getString(host), config.getInt(port));
+    }
+
+    /** Uses the port it really listens on, VoteSpeed picks another one when the configured port is taken. */
+    private Detected detectVoteSpeed() throws IOException {
+        var detected = detectInConfig(Service.VOTE_SPEED, "receiver.host", "receiver.port");
+        if (detected.address == null) {
+            return detected;
+        }
+        try {
+            var manager = privateField(plugin(Service.VOTE_SPEED), "receiverManager");
+            if (privateField(manager, "serverChannel") instanceof Channel channel && channel.localAddress() instanceof InetSocketAddress bound) {
+                return Detected.at(bound.getAddress().getHostAddress(), bound.getPort());
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignore) {
+            /* the configured port is the best guess */
+        }
+        return detected;
+    }
+
+    private static Object privateField(Object owner, String name) throws ReflectiveOperationException {
+        var field = owner.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(owner);
     }
 
     private Detected detectVoiceChat() throws IOException {
@@ -101,7 +151,7 @@ public class ServiceDetector {
             return Detected.problem("its web server is disabled");
         }
         var detected = Detected.at(config.getString("webserver-bindaddress"), config.getInt("webserver-port", 8123));
-        return new Detected(detected.address, detected.problem, config.getStringList("trusted-proxies").contains("127.0.0.1"));
+        return new Detected(detected.address, detected.problem, config.getStringList("trusted-proxies").contains("127.0.0.1"), false);
     }
 
     private Detected detectBlueMap() throws IOException {

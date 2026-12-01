@@ -34,9 +34,15 @@ The playit plugin detects these plugins and makes them public.
 | [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
 | [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
+| [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | TCP, Playit Premium | Create the tunnel on the website and select `votifier`. |
+| [VotifierPlus](https://github.com/BenCodez/VotifierPlus) | TCP, Playit Premium | Create the tunnel on the website and select `votifierplus`. |
+| [VoteSpeed](https://modrinth.com/plugin/votespeed) | TCP, Playit Premium | Create the tunnel on the website and select `votespeed`. |
+| [JExVote](https://modrinth.com/plugin/jexvote) | TCP, Playit Premium | Create the tunnel on the website and select `jexvote`. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
 HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
+
+For voting, create a custom TCP tunnel with one port for the agent and select the plugin. Enter the tunnel's address and port on the voting sites.
 
 ### Player addresses
 
@@ -48,6 +54,8 @@ Plugins see the real address of players and visitors:
 | Simple Voice Chat | Tunnel traffic is handed to its socket directly |
 | Geyser, Floodgate | Set on the Geyser session before the player logs in |
 | Dynmap | `X-Forwarded-For`, trusted because `127.0.0.1` is in `trusted-proxies` by default |
+| VotifierPlus | PROXY protocol, once it was restarted with the `TrustedProxyIps` entry that playit adds |
+| Other voting plugins | Not supported by them, each voting site has its own `127.x.x.x` address |
 | BlueMap | `X-Forwarded-For`, use `%2$s` in the `format` of `webserver.conf` to log it |
 
 Headers like `X-Forwarded-For` that visitors send themselves are removed.
@@ -58,7 +66,7 @@ Headers like `X-Forwarded-For` that visitors send themselves are removed.
 | ------- | ------ |
 | `/playit tunnel list` | Shows the status and address of every tunnel |
 | `/playit tunnel disable all` | Turns off the tunnels of all other plugins |
-| `/playit tunnel disable <service>` | Turns off one: `simple-voice-chat`, `geyser`, `dynmap` or `bluemap` |
+| `/playit tunnel disable <service>` | Turns off one: `simple-voice-chat`, `geyser`, `dynmap`, `bluemap`, `votifier`, `votifierplus`, `votespeed` or `jexvote` |
 | `/playit tunnel enable <all or service>` | Turns them back on |
 
 The same settings are in `config.yml` under `service-tunnels`. Disabling stops traffic, the tunnel itself can be deleted on playit.gg.

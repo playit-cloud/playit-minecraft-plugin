@@ -1,7 +1,7 @@
-package gg.playit.https;
+package gg.playit.tunnel;
 
-import gg.playit.tunnel.LocalAddress;
-import gg.playit.tunnel.TunnelRoute;
+import gg.playit.https.CertificateManager;
+import gg.playit.https.HttpRequestRewriter;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -18,6 +18,7 @@ import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.timeout.IdleStateEvent;
 import io.netty.handler.timeout.IdleStateHandler;
 
+import java.net.Inet4Address;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -27,11 +28,11 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Logger;
 
 /**
- * Forwards connections of an HTTPS tunnel to a local HTTP server. On the tunnel's HTTPS port TLS is terminated
+ * Forwards connections of TCP and HTTPS tunnels to a local server. On an HTTPS tunnel's HTTPS port TLS is terminated
  * here. On its HTTP port, requests are redirected to HTTPS once there is a certificate.
  */
-public class HttpsTunnel {
-    private static final Logger log = Logger.getLogger(HttpsTunnel.class.getName());
+public class TcpTunnel {
+    private static final Logger log = Logger.getLogger(TcpTunnel.class.getName());
     private static final int MAX_CONNECTIONS = 512;
     private static final int MAX_HEAD_SIZE = 8192;
     private static final int CLAIM_RESPONSE_SIZE = 8;
@@ -45,15 +46,20 @@ public class HttpsTunnel {
     private final CertificateManager certificates;
     private final TunnelRoute route;
     private final InetSocketAddress client;
+    private final InetSocketAddress tunnelAddress;
+    private final boolean http;
     private final boolean tls;
 
-    /** Port offset 0 is the tunnel's HTTP port and 1 its HTTPS port. */
-    public HttpsTunnel(EventLoopGroup group, CertificateManager certificates, TunnelRoute route, InetSocketAddress client, int portOffset) {
+    /** Port offset 0 is an HTTPS tunnel's HTTP port and 1 its HTTPS port. */
+    public TcpTunnel(EventLoopGroup group, CertificateManager certificates, TunnelRoute route, InetSocketAddress client,
+                     InetSocketAddress tunnelAddress, int portOffset) {
         this.group = group;
         this.certificates = certificates;
         this.route = route;
         this.client = client;
-        this.tls = portOffset == 1;
+        this.tunnelAddress = tunnelAddress;
+        this.http = route.type() == TunnelRoute.Type.HTTPS;
+        this.tls = http && portOffset == 1;
     }
 
     public void start(InetSocketAddress claimAddress, byte[] claimToken, Runnable onClose) {
@@ -88,7 +94,7 @@ public class HttpsTunnel {
         long now = System.currentTimeMillis();
         long last = lastWarning.get();
         if (WARNING_INTERVAL_MS <= now - last && lastWarning.compareAndSet(last, now)) {
-            log.warning("failed to connect to local web server at " + route.target() + ": " + cause.getMessage());
+            log.warning("failed to connect to local server at " + route.target() + ": " + cause.getMessage());
         }
     }
 
@@ -122,7 +128,7 @@ public class HttpsTunnel {
                 pipeline.addLast(new SslHandler(certificates.newEngine()));
                 pipeline.addLast(new ProxyHandler());
             } else {
-                pipeline.addLast(new HttpHeadHandler());
+                pipeline.addLast(http ? new HttpHeadHandler() : new ProxyHandler());
             }
             ctx.fireChannelRead(data);
             pipeline.remove(this);
@@ -233,17 +239,23 @@ public class HttpsTunnel {
 
     /** Connects to the local server and relays in both directions, reading only as fast as the other side accepts. */
     private class ProxyHandler extends ChannelInboundHandlerAdapter {
-        private final HttpRequestRewriter rewriter = new HttpRequestRewriter(client.getAddress(), tls ? "https" : "http");
+        private final HttpRequestRewriter rewriter = !http ? null : new HttpRequestRewriter(client.getAddress(), tls ? "https" : "http");
         private Channel local;
         private ByteBuf early;
 
         @Override
         public void handlerAdded(ChannelHandlerContext ctx) {
             ctx.channel().config().setAutoRead(false);
-            connect(ctx, route.trustsLoopback() ? null : LocalAddress.bindFor(client.getAddress(), route.target()));
+            boolean sendHeader = route.proxyProtocol() && route.target().getAddress() instanceof Inet4Address
+                    && route.target().getAddress().isLoopbackAddress();
+            if (sendHeader) {
+                connect(ctx, new InetSocketAddress(ProxyProtocol.SOURCE, 0), true);
+            } else {
+                connect(ctx, route.trustsLoopback() ? null : LocalAddress.bindFor(client.getAddress(), route.target()), false);
+            }
         }
 
-        private void connect(ChannelHandlerContext ctx, InetSocketAddress bind) {
+        private void connect(ChannelHandlerContext ctx, InetSocketAddress bind, boolean sendHeader) {
             new Bootstrap()
                     .group(ctx.channel().eventLoop())
                     .channel(NioSocketChannel.class)
@@ -256,7 +268,7 @@ public class HttpsTunnel {
                         if (!future.isSuccess()) {
                             /* not every OS allows binding to all of 127.0.0.0/8 */
                             if (bind != null) {
-                                connect(ctx, null);
+                                connect(ctx, null, false);
                                 return;
                             }
                             warnConnectFailed(future.cause());
@@ -268,6 +280,9 @@ public class HttpsTunnel {
                         if (!ctx.channel().isActive()) {
                             local.close();
                             return;
+                        }
+                        if (sendHeader) {
+                            local.writeAndFlush(Unpooled.wrappedBuffer(ProxyProtocol.tcpHeader(client, tunnelAddress)));
                         }
                         local.read();
                         if (early != null) {
@@ -281,16 +296,10 @@ public class HttpsTunnel {
 
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
-            var received = (ByteBuf) msg;
-            var data = ctx.alloc().buffer(received.readableBytes() + 256);
-            try {
-                rewriter.rewrite(received, data);
-            } catch (HttpRequestRewriter.BadRequest e) {
-                data.release();
+            var data = rewriter == null ? (ByteBuf) msg : rewrite(ctx, (ByteBuf) msg);
+            if (data == null) {
                 ctx.close();
                 return;
-            } finally {
-                received.release();
             }
             if (!data.isReadable()) {
                 data.release();
@@ -305,6 +314,20 @@ public class HttpsTunnel {
             local.writeAndFlush(data);
             if (!local.isWritable()) {
                 ctx.channel().config().setAutoRead(false);
+            }
+        }
+
+        /** Returns null when the request must not be forwarded. */
+        private ByteBuf rewrite(ChannelHandlerContext ctx, ByteBuf received) {
+            var data = ctx.alloc().buffer(received.readableBytes() + 256);
+            try {
+                rewriter.rewrite(received, data);
+                return data;
+            } catch (HttpRequestRewriter.BadRequest e) {
+                data.release();
+                return null;
+            } finally {
+                received.release();
             }
         }
 

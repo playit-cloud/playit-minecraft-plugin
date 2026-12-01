@@ -11,7 +11,7 @@ import java.util.Set;
 
 /** Decides which tunnel belongs to which service. */
 final class TunnelAssigner {
-    /** Config field of HTTPS tunnels that names the service, can be set on the website. */
+    /** Config field of HTTPS and TCP tunnels that names the service, set on the website. */
     static final String SERVICE_FIELD = "service";
 
     private TunnelAssigner() {}
@@ -27,14 +27,14 @@ final class TunnelAssigner {
         for (var field : config.fields()) {
             if (SERVICE_FIELD.equals(field.name())) {
                 var service = Service.fromId(field.value());
-                return service != null && service.isHttps() ? service : null;
+                return service != null && service.isSelectedOnWebsite() ? service : null;
             }
         }
         return null;
     }
 
     /**
-     * HTTPS tunnels only belong to the service that was chosen for them. Other tunnels are found by the saved id,
+     * HTTPS and TCP tunnels only belong to the service that was chosen for them. Other tunnels are found by the saved id,
      * then the name, and last by their type.
      */
     static Map<Service, Tunnel> assign(List<Tunnel> tunnels, Map<Service, String> savedIds, Set<Service> installed, Set<Service> enabled) {
@@ -48,11 +48,11 @@ final class TunnelAssigner {
                     continue;
                 }
                 for (var tunnel : tunnels) {
-                    if (!service.tunnelType.getValue().equals(tunnel.type) || taken.contains(tunnel.id)) {
+                    if (!service.uses(tunnel.type) || taken.contains(tunnel.id)) {
                         continue;
                     }
                     boolean saved = tunnel.id.equals(savedIds.get(service));
-                    boolean match = service.isHttps() ? tunnel.chosen == service && (pass != 0 || saved) : switch (pass) {
+                    boolean match = service.isSelectedOnWebsite() ? tunnel.chosen == service && (pass != 0 || saved) : switch (pass) {
                         case 0, 1 -> false;
                         case 2 -> saved;
                         case 3 -> tunnel.name.equalsIgnoreCase(service.label);

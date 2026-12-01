@@ -24,6 +24,23 @@ service-tunnels:
   bluemap:
     enabled: true
 
+  # Voting plugins need a TCP tunnel from https://playit.gg/account/setup/new-tunnel with the plugin selected.
+  # TCP tunnels require Playit Premium.
+  votifier: # NuVotifier, AzuVotifier and other forks with this name
+    enabled: true
+
+  votifierplus:
+    enabled: true
+    # Adds playit to TrustedProxyIps of VotifierPlus, so it sees the addresses of voting sites. The previous file is
+    # kept as config.yml.before-playit.
+    configure-votifierplus: true
+
+  votespeed:
+    enabled: true
+
+  jexvote:
+    enabled: true
+
   # Requests Let's Encrypt certificates for HTTPS tunnels, which accepts the terms at https://letsencrypt.org/repository/
   # Without a certificate, maps are only reachable over HTTP.
   https-certificates: true

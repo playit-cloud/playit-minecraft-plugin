@@ -219,8 +219,8 @@ public class ServiceTunnels implements Runnable {
                 continue;
             }
             if (tunnel == null) {
-                if (service.isHttps()) {
-                    nextStatuses.put(service, new Status(missingHttpsTunnel(service, tunnels), null));
+                if (service.isSelectedOnWebsite()) {
+                    nextStatuses.put(service, new Status(missingTunnel(service, tunnels), null));
                     continue;
                 }
                 var message = create(service);
@@ -250,6 +250,14 @@ public class ServiceTunnels implements Runnable {
                     yield new Status("online", tunnel.addresses().get(0));
                 }
                 case GEYSER -> geyserStatus(tunnel);
+                case VOTIFIER, VOTIFIER_PLUS, VOTE_SPEED, JEX_VOTE -> {
+                    for (var other : tunnels) {
+                        if (other != tunnel && other.chosen() == service && other.pending() == null && other.disabledReason() == null) {
+                            nextRoutes.put(other.internalId(), route(service, detected, other));
+                        }
+                    }
+                    yield votingStatus(service, tunnel);
+                }
                 case DYNMAP, BLUEMAP -> {
                     var serviceDomains = new ArrayList<>(tunnel.addresses());
                     for (var other : tunnels) {
@@ -292,6 +300,9 @@ public class ServiceTunnels implements Runnable {
         if (service.isHttps()) {
             return TunnelRoute.https(detected.address(), tunnel.addresses(), detected.trustsLoopback());
         }
+        if (service.isTcp()) {
+            return TunnelRoute.tcp(detected.address(), detected.proxyProtocol());
+        }
         UdpEndpoint endpoint = null;
         if (service == Service.SIMPLE_VOICE_CHAT) {
             try {
@@ -324,11 +335,12 @@ public class ServiceTunnels implements Runnable {
                 addresses.addAll(previous.addresses());
             }
             var address = tunnel.display_address();
-            if (!Service.DYNMAP.tunnelType.getValue().equals(tunnel.tunnel_type()) || DOMAIN.matcher(address).matches()) {
+            var kind = Service.tunnelKind(tunnel.tunnel_type(), tunnel.port_type(), tunnel.port_count());
+            if (!Service.DYNMAP.uses(kind) || DOMAIN.matcher(address).matches()) {
                 addresses.add(address);
             }
             if (!addresses.isEmpty()) {
-                tunnels.put(tunnel.id(), new Tunnel(tunnel.id(), tunnel.internal_id(), tunnel.name(), tunnel.tunnel_type(), List.copyOf(addresses), tunnel.disabled_reason(), null, TunnelAssigner.chosenService(tunnel.agent_config())));
+                tunnels.put(tunnel.id(), new Tunnel(tunnel.id(), tunnel.internal_id(), tunnel.name(), kind, List.copyOf(addresses), tunnel.disabled_reason(), null, TunnelAssigner.chosenService(tunnel.agent_config())));
             }
         }
 
@@ -336,11 +348,12 @@ public class ServiceTunnels implements Runnable {
         var pending = success.data().pending();
         /* pending tunnels come without their config */
         var details = new HashMap<String, Service>();
-        if (pending.stream().anyMatch(tunnel -> Service.DYNMAP.tunnelType.getValue().equals(tunnel.tunnel_type()))) {
+        if (!pending.isEmpty()) {
             listTunnels().forEach(tunnel -> details.put(tunnel.id(), chosenService(tunnel)));
         }
         for (AgentPendingTunnelV1 tunnel : pending) {
-            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), tunnel.tunnel_type(), List.of(), null, tunnel.status_msg(), details.get(tunnel.id())));
+            var kind = Service.tunnelKind(tunnel.tunnel_type(), tunnel.port_type(), tunnel.port_count());
+            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), kind, List.of(), null, tunnel.status_msg(), details.get(tunnel.id())));
         }
         return all;
     }
@@ -358,14 +371,14 @@ public class ServiceTunnels implements Runnable {
         }
     }
 
-    /** HTTPS tunnels are made on the website, an agent cannot create the gateway they need. */
-    private static String missingHttpsTunnel(Service service, List<Tunnel> tunnels) {
+    /** HTTPS and TCP tunnels are made on the website, where their service is selected. */
+    private static String missingTunnel(Service service, List<Tunnel> tunnels) {
         for (var tunnel : tunnels) {
-            if (service.tunnelType.getValue().equals(tunnel.type()) && tunnel.chosen() == null) {
-                return "tunnel \"" + tunnel.name() + "\" has no website selected, choose one at https://playit.gg/account/tunnels/" + tunnel.id() + "/origin";
+            if (service.uses(tunnel.type()) && tunnel.chosen() == null) {
+                return "tunnel \"" + tunnel.name() + "\" has no service selected, choose one at https://playit.gg/account/tunnels/" + tunnel.id() + "/origin";
             }
         }
-        return "needs an HTTPS tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel and select "
+        return "needs " + (service.isHttps() ? "an HTTPS" : "a TCP") + " tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel and select "
                 + service.label;
     }
 
@@ -437,6 +450,21 @@ public class ServiceTunnels implements Runnable {
             throw new IOException("failed to list tunnels");
         }
         return success.data().tunnels();
+    }
+
+    private Status votingStatus(Service service, Tunnel tunnel) {
+        var address = tunnel.addresses().get(0);
+        if (service != Service.VOTIFIER_PLUS || !plugin.getConfig().getBoolean("service-tunnels.votifierplus.configure-votifierplus", true)) {
+            return new Status("online", address);
+        }
+        try {
+            if (VotifierPlusConfig.addTrust(detector.dataFolder(service).resolve("config.yml"))) {
+                return new Status("online, restart the server so VotifierPlus sees the addresses of voting sites", address);
+            }
+        } catch (IOException e) {
+            log.warning("could not configure VotifierPlus: " + e);
+        }
+        return new Status("online", address);
     }
 
     private Status geyserStatus(Tunnel tunnel) {

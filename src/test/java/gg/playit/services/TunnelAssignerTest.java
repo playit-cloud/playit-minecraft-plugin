@@ -1,5 +1,6 @@
 package gg.playit.services;
 
+import gg.playit.api.model.enums.PortType;
 import gg.playit.api.model.response.AgentTunnelAttr;
 import gg.playit.api.model.response.AgentTunnelConfig;
 import gg.playit.services.TunnelAssigner.Tunnel;
@@ -67,5 +68,30 @@ class TunnelAssignerTest {
         assertEquals(DYNMAP, TunnelAssigner.chosenService(new AgentTunnelConfig(List.of(new AgentTunnelAttr("service", "dynmap")))));
         assertNull(TunnelAssigner.chosenService(new AgentTunnelConfig(List.of(new AgentTunnelAttr("service", "geyser")))));
         assertNull(TunnelAssigner.chosenService(new AgentTunnelConfig()));
+    }
+
+    @Test
+    void tcpTunnelsNeedAChoice() {
+        var kind = Service.tunnelKind(null, PortType.Tcp, 1);
+        var unset = new Tunnel("a", 1, "Votifier", kind, List.of("a:1"), null, null, null);
+        var chosen = new Tunnel("b", 1, "votes", kind, List.of("a:1"), null, null, VOTIFIER_PLUS);
+        assertNull(assigned(VOTIFIER, Map.of(VOTIFIER, "a"), EnumSet.of(VOTIFIER), unset));
+        assertEquals("b", assigned(VOTIFIER_PLUS, Map.of(), ALL, unset, chosen));
+        assertNull(assigned(BLUEMAP, Map.of(), ALL, new Tunnel("c", 1, "x", kind, List.of("a:1"), null, null, BLUEMAP)));
+        assertFalse(VOTIFIER.uses(Service.tunnelKind(null, PortType.Udp, 1)));
+        assertFalse(VOTIFIER.uses(Service.tunnelKind(null, PortType.Tcp, 2)));
+    }
+
+    @Test
+    void trustsOnlyThePlayitAddress() {
+        var empty = new ConfigLines("host: 0.0.0.0\n# c\nTrustedProxyIps: []\nport: 1\n");
+        assertTrue(VotifierPlusConfig.addTrust(empty));
+        assertEquals("host: 0.0.0.0\n# c\nTrustedProxyIps: [\"127.80.76.89\"]\nport: 1\n", empty.toString());
+        assertFalse(VotifierPlusConfig.addTrust(empty));
+        var used = new ConfigLines("TrustedProxyIps: ['10.0.0.1']\n");
+        assertTrue(VotifierPlusConfig.addTrust(used));
+        assertEquals("TrustedProxyIps: ['10.0.0.1', \"127.80.76.89\"]\n", used.toString());
+        assertFalse(VotifierPlusConfig.addTrust(new ConfigLines("TrustedProxyIps:\n  - 10.0.0.1\n")));
+        assertFalse(VotifierPlusConfig.addTrust(new ConfigLines("port: 1\n")));
     }
 }

@@ -1,17 +1,77 @@
 {
   "only_explicit_schemas": true,
   "schemas": [
-    { "tunnel_type": { "name": "tunnel-type", "details": "minecraft-java" }, "schema": { "fields": {} } },
-    { "tunnel_type": { "name": "tunnel-type", "details": "mc-simple-voice-chat" }, "schema": { "fields": {} } },
-    { "tunnel_type": { "name": "tunnel-type", "details": "nethernet" }, "schema": { "fields": {} } },
-    { "tunnel_type": { "name": "tunnel-type", "details": "https" }, "schema": { "fields": {
-      "service": {
-        "label": "Website",
-        "description": "Which plugin the tunnel is for.",
-        "value_type": "String",
-        "allow_null": false,
-        "variants": ["bluemap", "dynmap"]
+    {
+      "tunnel_type": {
+        "name": "tunnel-type",
+        "details": "minecraft-java"
+      },
+      "schema": {
+        "fields": {}
       }
-    } } }
+    },
+    {
+      "tunnel_type": {
+        "name": "tunnel-type",
+        "details": "mc-simple-voice-chat"
+      },
+      "schema": {
+        "fields": {}
+      }
+    },
+    {
+      "tunnel_type": {
+        "name": "tunnel-type",
+        "details": "nethernet"
+      },
+      "schema": {
+        "fields": {}
+      }
+    },
+    {
+      "tunnel_type": {
+        "name": "tunnel-type",
+        "details": "https"
+      },
+      "schema": {
+        "fields": {
+          "service": {
+            "label": "Website",
+            "description": "Which plugin the tunnel is for.",
+            "value_type": "String",
+            "allow_null": false,
+            "variants": [
+              "bluemap",
+              "dynmap"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "tunnel_type": {
+        "name": "custom-tcp",
+        "details": {
+          "min": 1,
+          "max": 1
+        }
+      },
+      "schema": {
+        "fields": {
+          "service": {
+            "label": "Plugin",
+            "description": "Which plugin the tunnel is for. Use votifier for NuVotifier and AzuVotifier.",
+            "value_type": "String",
+            "allow_null": false,
+            "variants": [
+              "jexvote",
+              "votespeed",
+              "votifier",
+              "votifierplus"
+            ]
+          }
+        }
+      }
+    }
   ]
 }

@@ -19,9 +19,9 @@ import gg.playit.api.model.response.ConnectAddress;
 import gg.playit.api.model.response.WebSession;
 import gg.playit.control.PlayitControlChannel;
 import gg.playit.https.CertificateManager;
-import gg.playit.https.HttpsTunnel;
 import gg.playit.messages.ControlFeedReader;
 import gg.playit.services.ServiceTunnels;
+import gg.playit.tunnel.TcpTunnel;
 import gg.playit.tunnel.TunnelRoute;
 import gg.playit.tunnel.UdpTunnel;
 import org.bukkit.Bukkit;
@@ -268,8 +268,8 @@ public class PlayitManager implements Runnable {
                                 /* a tunnel that was just created, until it is known it can only be the Java tunnel */
                                 services.requestRefresh();
                             } else if (route.type() != TunnelRoute.Type.MINECRAFT_JAVA) {
-                                if (route.type() == TunnelRoute.Type.HTTPS) {
-                                    startHttpsTunnel(newClient, route, certificates);
+                                if (route.type() == TunnelRoute.Type.HTTPS || route.type() == TunnelRoute.Type.TCP) {
+                                    startServiceTunnel(newClient, route, certificates);
                                 }
                                 continue;
                             }
@@ -325,10 +325,10 @@ public class PlayitManager implements Runnable {
         }
     }
 
-    private void startHttpsTunnel(ControlFeedReader.NewClient client, TunnelRoute route, CertificateManager certificates) throws IOException {
+    private void startServiceTunnel(ControlFeedReader.NewClient client, TunnelRoute route, CertificateManager certificates) throws IOException {
         var key = client.peerAddr + "-" + client.connectAddr;
         if (tracker.addConnection(key)) {
-            new HttpsTunnel(plugin.eventGroup, certificates, route, client.peerAddr.toAddress(), client.portOffset)
+            new TcpTunnel(plugin.eventGroup, certificates, route, client.peerAddr.toAddress(), client.connectAddr.toAddress(), client.portOffset)
                     .start(client.claimAddress.toAddress(), client.claimToken, () -> tracker.removeConnection(key));
         }
     }

@@ -337,9 +337,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         var statuses = services.statuses();
         for (var service : Service.values()) {
             var status = statuses.get(service);
-            if (status == null) {
-                sender.sendMessage(service.label + ": plugin not found");
-            } else {
+            if (status != null) {
                 sender.sendMessage(service.label + ": " + status.message() + (status.address() == null ? "" : ", " + status.address()));
             }
         }
