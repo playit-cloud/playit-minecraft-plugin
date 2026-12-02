@@ -22,6 +22,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 public final class PlayitBukkit extends JavaPlugin implements Listener {
@@ -35,6 +36,8 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
     private volatile PlayitManager playitManager;
     private volatile PlayitPipelineInjector pipelineInjector;
     private GeyserHook geyserHook;
+    private volatile String voiceChatAddress;
+    private Consumer<String> voiceChatAddressListener = address -> { };
 
     Server server;
 
@@ -67,7 +70,10 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
         if (server.getPluginManager().getPlugin(Service.SIMPLE_VOICE_CHAT.pluginName) != null) {
             try {
-                if (!VoiceChatHook.register(server, this::voiceChatAddress)) {
+                var listener = VoiceChatHook.register(this, () -> voiceChatAddress);
+                if (listener != null) {
+                    voiceChatAddressListener = listener;
+                } else {
                     log.warning("Simple Voice Chat is not running, its tunnel address cannot be announced to players");
                 }
             } catch (LinkageError e) {
@@ -121,10 +127,10 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         }
     }
 
-    private String voiceChatAddress() {
-        var manager = playitManager;
-        var services = manager == null ? null : manager.getServiceTunnels();
-        return services == null ? null : services.voiceChatAddress();
+    /** Keeps its value while the connection restarts, players who join in that time need the address too. */
+    public void setVoiceChatAddress(String address) {
+        voiceChatAddress = address;
+        voiceChatAddressListener.accept(address);
     }
 
     public void messageOperators(String message) {
@@ -201,6 +207,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                         playitManager = null;
                     }
                 }
+                setVoiceChatAddress(null);
                 broadcast("shutting down connection as requested by: " + sender.getName());
                 return true;
             }

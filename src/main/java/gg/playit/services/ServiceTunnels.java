@@ -74,7 +74,6 @@ public class ServiceTunnels implements Runnable {
 
     private volatile Map<Long, TunnelRoute> routes = Map.of();
     private volatile Map<Service, Status> statuses = Map.of();
-    private volatile String voiceChatAddress;
     private volatile boolean closed;
 
     private final Object wakeLock = new Object();
@@ -108,10 +107,6 @@ public class ServiceTunnels implements Runnable {
 
     public boolean hasUdpRoute() {
         return routes.values().stream().anyMatch(route -> route.type() == TunnelRoute.Type.UDP);
-    }
-
-    public String voiceChatAddress() {
-        return voiceChatAddress;
     }
 
     /** The status of every service whose plugin is installed. */
@@ -280,8 +275,11 @@ public class ServiceTunnels implements Runnable {
         }
 
         routes = Map.copyOf(nextRoutes);
-        voiceChatAddress = nextVoiceChatAddress;
         statuses = nextStatuses;
+        if (closed) {
+            return false;
+        }
+        plugin.setVoiceChatAddress(nextVoiceChatAddress);
         certificates.update(domains);
         pending |= domains.stream().anyMatch(domain -> !certificates.hasCertificate(domain));
 
