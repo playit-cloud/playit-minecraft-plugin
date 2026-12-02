@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'gg.playit.gg'
-version = '0.2.0'
+version = '1.1.1'
 
 def playitConstantsFile = file("src/main/java/gg/playit/minecraft/PlayitConstants.java")
 
@@ -17,6 +17,8 @@ tasks.register('generatePlayitConstants') {
     def minor = parts.length > 1 ? (parts[1].replaceAll('[^0-9]', '') ?: '0') : '0'
     def patch = parts.length > 2 ? (parts[2].replaceAll('[^0-9].*', '') ?: '0') : '0'
 
+    /* without these inputs a version change would not be picked up by incremental builds */
+    inputs.property('version', versionStr)
     outputs.file(playitConstantsFile)
 
     doLast {
@@ -46,6 +48,7 @@ java {
 }
 
 processResources {
+    inputs.property('version', project.version)
     expand(version: project.version)
 }
 
@@ -70,6 +73,10 @@ tasks.register('runControlExample', JavaExec) {
 repositories {
     mavenCentral()
     maven { url = 'https://hub.spigotmc.org/nexus/content/repositories/public/' }
+    maven {
+        url = 'https://maven.maxhenkel.de/repository/public'
+        content { includeGroup 'de.maxhenkel.voicechat' }
+    }
     maven { url = 'https://repo.dmulloy2.net/repository/public/' }
 }
 
@@ -85,6 +92,15 @@ dependencies {
 
     compileOnly 'io.netty:netty-all:4.1.82.Final'
     compileOnly 'org.spigotmc:spigot-api:1.16.5-R0.1-SNAPSHOT'
+    compileOnly 'de.maxhenkel.voicechat:voicechat-api:2.5.0'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation 'io.netty:netty-all:4.1.82.Final'
+}
+
+test {
+    useJUnitPlatform()
 }
 
 shadowJar {

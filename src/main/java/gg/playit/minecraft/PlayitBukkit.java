@@ -5,6 +5,9 @@ import gg.playit.api.ApiClientException;
 import gg.playit.api.model.ApiSuccess;
 import gg.playit.api.model.response.AgentNotice;
 import gg.playit.api.model.response.WebSession;
+import gg.playit.services.GeyserHook;
+import gg.playit.services.Service;
+import gg.playit.services.VoiceChatHook;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
 import org.bukkit.Bukkit;
@@ -17,7 +20,9 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 public final class PlayitBukkit extends JavaPlugin implements Listener {
@@ -30,6 +35,9 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
     private final Object managerSync = new Object();
     private volatile PlayitManager playitManager;
     private volatile PlayitPipelineInjector pipelineInjector;
+    private GeyserHook geyserHook;
+    private volatile String voiceChatAddress;
+    private Consumer<String> voiceChatAddressListener = address -> { };
 
     Server server;
 
@@ -47,6 +55,9 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
         getConfig().addDefault("agent-secret", "");
         saveDefaultConfig();
+        /* adds settings that are newer than the server's config.yml */
+        getConfig().options().copyDefaults(true);
+        saveConfig();
 
         var secretKey = getConfig().getString("agent-secret");
         resetConnection(secretKey);
@@ -57,7 +68,22 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         } catch (Exception e) {
         }
 
+        if (server.getPluginManager().getPlugin(Service.SIMPLE_VOICE_CHAT.pluginName) != null) {
+            try {
+                var listener = VoiceChatHook.register(this, () -> voiceChatAddress);
+                if (listener != null) {
+                    voiceChatAddressListener = listener;
+                } else {
+                    log.warning("Simple Voice Chat is not running, its tunnel address cannot be announced to players");
+                }
+            } catch (LinkageError e) {
+                log.warning("this version of Simple Voice Chat is not supported, set voice_host to the tunnel address: " + e);
+            }
+        }
+
         Bukkit.getScheduler().runTaskLater(this, () -> {
+            registerGeyserHook();
+
             try {
                 pipelineInjector = PlayitPipelineInjector.inject(server);
                 log.info("playit header decoder injected into server pipeline");
@@ -85,6 +111,32 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                 if (notice.resolve_link() != null) {
                     player.sendMessage(ChatColor.RED + "URL:" + ChatColor.RESET + " " + notice.resolve_link());
                 }
+            }
+        }
+    }
+
+    private void registerGeyserHook() {
+        if (!server.getPluginManager().isPluginEnabled(Service.GEYSER.pluginName)) {
+            return;
+        }
+        try {
+            var geyser = server.getPluginManager().getPlugin(Service.GEYSER.pluginName);
+            geyserHook = new GeyserHook(this, geyser.getClass().getClassLoader());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            log.warning("cannot give Geyser the real address of Bedrock players: " + e);
+        }
+    }
+
+    /** Keeps its value while the connection restarts, players who join in that time need the address too. */
+    public void setVoiceChatAddress(String address) {
+        voiceChatAddress = address;
+        voiceChatAddressListener.accept(address);
+    }
+
+    public void messageOperators(String message) {
+        for (var player : server.getOnlinePlayers()) {
+            if (player.isOp()) {
+                player.sendMessage(ChatColor.BOLD + "" + ChatColor.UNDERLINE + "playit.gg:" + ChatColor.RESET + " " + message);
             }
         }
     }
@@ -136,6 +188,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
             }
 
             if (args.length > 1 && args[1].equals("restart")) {
+                reloadConfig();
                 resetConnection(null);
                 broadcast("restarting connection as requested by: " + sender.getName());
                 return true;
@@ -154,6 +207,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                         playitManager = null;
                     }
                 }
+                setVoiceChatAddress(null);
                 broadcast("shutting down connection as requested by: " + sender.getName());
                 return true;
             }
@@ -226,6 +280,16 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                 sender.sendMessage("playit.gg is still setting up");
                 return true;
             }
+
+            if (args.length > 1 && args[1].equals("list")) {
+                listTunnels(sender);
+                return true;
+            }
+
+            if (args.length > 2 && (args[1].equals("enable") || args[1].equals("disable"))) {
+                setTunnelEnabled(sender, args[2], args[1].equals("enable"));
+                return true;
+            }
         }
 
         if (args.length > 0 && args[0].equals("account")) {
@@ -264,6 +328,55 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         }
 
         return false;
+    }
+
+    private void listTunnels(CommandSender sender) {
+        var manager = playitManager;
+        var services = manager == null ? null : manager.getServiceTunnels();
+        if (services == null) {
+            sender.sendMessage("playit.gg is still setting up");
+            return;
+        }
+
+        var javaAddress = manager.getAddress();
+        sender.sendMessage("Minecraft Java: " + (javaAddress == null ? "still setting up" : javaAddress));
+
+        var statuses = services.statuses();
+        for (var service : Service.values()) {
+            var status = statuses.get(service);
+            if (status != null) {
+                sender.sendMessage(service.label + ": " + status.message() + (status.address() == null ? "" : ", " + status.address()));
+            }
+        }
+    }
+
+    private void setTunnelEnabled(CommandSender sender, String id, boolean enabled) {
+        /* keeps edits that were made to the file while the server is running */
+        reloadConfig();
+
+        if (id.equals("all")) {
+            getConfig().set("service-tunnels.enabled", enabled);
+        } else if (Service.fromId(id) != null) {
+            getConfig().set("service-tunnels." + id + ".enabled", enabled);
+        } else {
+            sender.sendMessage("unknown service: " + id);
+            return;
+        }
+        saveConfig();
+
+        var manager = playitManager;
+        var services = manager == null ? null : manager.getServiceTunnels();
+        if (services != null) {
+            services.settingsChanged();
+        }
+
+        sender.sendMessage("tunnels for " + id + " are now " + (enabled ? "enabled" : "disabled"));
+        if (enabled && !getConfig().getBoolean("service-tunnels.enabled")) {
+            sender.sendMessage("all service tunnels are disabled, run \"/playit tunnel enable all\" to turn them on");
+        }
+        if (!enabled) {
+            sender.sendMessage("the tunnel still exists and can be deleted on playit.gg");
+        }
     }
 
     private void resetConnection(String secretKey) {
@@ -333,7 +446,16 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
         if (args[0].equals("tunnel")) {
             if (argCount == 1) {
-                return List.of("get-address");
+                return List.of("get-address", "list", "enable", "disable");
+            }
+
+            if (argCount == 2 && (args[1].equals("enable") || args[1].equals("disable"))) {
+                var ids = new ArrayList<String>();
+                ids.add("all");
+                for (var service : Service.values()) {
+                    ids.add(service.id);
+                }
+                return ids;
             }
         }
 
@@ -342,6 +464,10 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (geyserHook != null) {
+            geyserHook.unregister();
+            geyserHook = null;
+        }
         if (pipelineInjector != null) {
             pipelineInjector.remove();
             pipelineInjector = null;

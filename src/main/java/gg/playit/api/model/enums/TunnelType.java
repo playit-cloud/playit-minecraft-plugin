@@ -5,6 +5,9 @@ import com.fasterxml.jackson.annotation.JsonValue;
 public enum TunnelType {
     MinecraftJava("minecraft-java"),
     MinecraftBedrock("minecraft-bedrock"),
+    NetherNet("nethernet"),
+    NetherNetWithSignaling("nethernet-with-signaling"),
+    McSimpleVoiceChat("mc-simple-voice-chat"),
     Valheim("valheim"),
     Terraria("terraria"),
     Starbound("starbound"),

@@ -2,6 +2,7 @@ package gg.playit.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import gg.playit.api.model.*;
@@ -27,7 +28,10 @@ public class ApiClient {
         this.agentSecret = agentSecret;
         this.mapper = new ObjectMapper()
                 .registerModule(new JavaTimeModule())
-                .setSerializationInclusion(JsonInclude.Include.NON_NULL);
+                .setSerializationInclusion(JsonInclude.Include.NON_NULL)
+                /* the API gains tunnel types, regions and errors that this version does not know */
+                .configure(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL, true)
+                .configure(DeserializationFeature.FAIL_ON_INVALID_SUBTYPE, false);
     }
 
     public ApiResultNoFail<AccountTunnelsV1> v1TunnelsList() throws ApiClientException {
@@ -191,7 +195,10 @@ public class ApiClient {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
             String responseBody = response.body();
 
-            if (response.statusCode() != 200) {
+            /* the API answers {"status":"fail"} with HTTP 400, the caller handles those as ApiFail */
+            boolean isFail = response.statusCode() == 400 && responseBody.startsWith("{\"status\":\"fail\"");
+
+            if (response.statusCode() != 200 && !isFail) {
                 throw new ApiClientException(response.statusCode(), path, bodyStr, responseBody);
             }
 

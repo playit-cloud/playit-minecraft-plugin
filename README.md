@@ -26,13 +26,50 @@ Contributions welcome!
 
 ### Plugins
 
-| Plugin | Playit works |
-| ------ | ------------ |
-| [Geysermc](https://geysermc.org/) | 🚧 |
-| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | 🚧 |
-| [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ |
+The playit plugin detects these plugins and makes them public.
 
+| Plugin | Tunnel | Setup |
+| ------ | ------ | ----- |
+| [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) | Simple Voice Chat | Automatic. Players are sent the tunnel address. Skipped when `voice_host` is set. |
+| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
+| [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
+| [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
+| [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | TCP, Playit Premium | Create the tunnel on the website and select `votifier`. |
+| [VotifierPlus](https://github.com/BenCodez/VotifierPlus) | TCP, Playit Premium | Create the tunnel on the website and select `votifierplus`. |
+| [VoteSpeed](https://modrinth.com/plugin/votespeed) | TCP, Playit Premium | Create the tunnel on the website and select `votespeed`. |
+| [JExVote](https://modrinth.com/plugin/jexvote) | TCP, Playit Premium | Create the tunnel on the website and select `jexvote`. |
+| [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
+HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
+
+For voting, create a custom TCP tunnel with one port for the agent and select the plugin. Enter the tunnel's address and port on the voting sites.
+
+### Player addresses
+
+Plugins see the real address of players and visitors:
+
+| Service | How |
+| ------- | --- |
+| Minecraft Java | Set on the connection by the plugin |
+| Simple Voice Chat | Tunnel traffic is handed to its socket directly |
+| Geyser, Floodgate | Set on the Geyser session before the player logs in |
+| Dynmap | `X-Forwarded-For`, trusted because `127.0.0.1` is in `trusted-proxies` by default |
+| VotifierPlus | PROXY protocol, once it was restarted with the `TrustedProxyIps` entry that playit adds |
+| Other voting plugins | Not supported by them, each voting site has its own `127.x.x.x` address |
+| BlueMap | `X-Forwarded-For`, use `%2$s` in the `format` of `webserver.conf` to log it |
+
+Headers like `X-Forwarded-For` that visitors send themselves are removed.
+
+### Turning tunnels off
+
+| Command | Effect |
+| ------- | ------ |
+| `/playit tunnel list` | Shows the status and address of every tunnel |
+| `/playit tunnel disable all` | Turns off the tunnels of all other plugins |
+| `/playit tunnel disable <service>` | Turns off one: `simple-voice-chat`, `geyser`, `dynmap`, `bluemap`, `votifier`, `votifierplus`, `votespeed` or `jexvote` |
+| `/playit tunnel enable <all or service>` | Turns them back on |
+
+The same settings are in `config.yml` under `service-tunnels`. Disabling stops traffic, the tunnel itself can be deleted on playit.gg.
 
 ## Developer
 
@@ -44,7 +81,15 @@ Requires Java 17+ and [Gradle](https://gradle.org/).
 ./gradlew build
 ```
 
-The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-0.2.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
+The Minecraft plugin jar is written to `build/libs/playit-minecraft-plugin-$VERSION.jar` (e.g. `playit-minecraft-plugin-1.1.0.jar`). This fat jar includes all dependencies and is ready to drop into your server's `plugins` folder. Only this JAR is produced; use it for deployment.
+
+### Releasing a version
+
+Every version has to be registered with playit.gg, with the tunnel types it supports (`build-scripts/agent-schema.json`):
+
+```bash
+PLAYIT_API_KEY=... build-scripts/submit-release.sh
+```
 
 ### Other links
 * https://www.spigotmc.org/resources/playit-gg.105566/

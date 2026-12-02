@@ -1,2 +1,46 @@
 mc-timeout-sec: 30
 agent-secret: ""
+
+# Tunnels for other plugins on this server. A tunnel is only created when the plugin is installed.
+# Disabling one stops its traffic, but does not delete a tunnel that already exists on playit.gg.
+service-tunnels:
+  # Turns the tunnels for all other plugins on or off. The Minecraft Java tunnel is not affected.
+  enabled: true
+
+  simple-voice-chat:
+    enabled: true
+
+  # Minecraft Bedrock (NetherNet) tunnel, requires Playit Premium.
+  geyser:
+    enabled: true
+    # Adds the NetherNet tunnel to Geyser's config.yml. The previous file is kept as config.yml.before-playit.
+    configure-geyser: true
+
+  # Maps need an HTTPS tunnel from https://playit.gg/account/setup/new-tunnel with the map selected as its website.
+  # HTTPS tunnels require Playit Premium.
+  dynmap:
+    enabled: true
+
+  bluemap:
+    enabled: true
+
+  # Voting plugins need a TCP tunnel from https://playit.gg/account/setup/new-tunnel with the plugin selected.
+  # TCP tunnels require Playit Premium.
+  votifier: # NuVotifier, AzuVotifier and other forks with this name
+    enabled: true
+
+  votifierplus:
+    enabled: true
+    # Adds playit to TrustedProxyIps of VotifierPlus, so it sees the addresses of voting sites. The previous file is
+    # kept as config.yml.before-playit.
+    configure-votifierplus: true
+
+  votespeed:
+    enabled: true
+
+  jexvote:
+    enabled: true
+
+  # Requests Let's Encrypt certificates for HTTPS tunnels, which accepts the terms at https://letsencrypt.org/repository/
+  # Without a certificate, maps are only reachable over HTTP.
+  https-certificates: true
