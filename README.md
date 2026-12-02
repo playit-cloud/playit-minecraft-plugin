@@ -31,7 +31,7 @@ The playit plugin detects these plugins and makes them public.
 | Plugin | Tunnel | Setup |
 | ------ | ------ | ----- |
 | [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) | Simple Voice Chat | Automatic. Players are sent the tunnel address. Skipped when `voice_host` is set. |
-| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
+| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated and Geyser is reloaded once no Bedrock players are online. |
 | [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | TCP, Playit Premium | Create the tunnel on the website and select `votifier`. |
