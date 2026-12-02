@@ -34,6 +34,10 @@ public class GeyserConfig {
                 && lines.get(SIGNALING_MODE) != null && lines.get(NXS_TOKEN) != null && lines.get(NXS_ENDPOINT) != null;
     }
 
+    public String token() {
+        return lines.get(NXS_TOKEN);
+    }
+
     public String address() {
         return lines.get(ADDRESS);
     }

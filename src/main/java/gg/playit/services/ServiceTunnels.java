@@ -486,6 +486,10 @@ public class ServiceTunnels implements Runnable {
             var file = detector.dataFolder(Service.GEYSER).resolve("config.yml");
             var config = new GeyserConfig(file);
             if (config.isConfiguredFor(token)) {
+                if (GeyserRegistration.isStale(file.getParent(), token)) {
+                    /* a reload recovers the old registration too, only playit can drop it while the server starts */
+                    return new Status("restart the server to connect Geyser to its new tunnel", publicAddress);
+                }
                 if (geyserNeedsRestart) {
                     return reloadGeyser(publicAddress);
                 }
@@ -498,6 +502,9 @@ public class ServiceTunnels implements Runnable {
             config.configure(token);
             config.save();
             geyserNeedsRestart = true;
+            if (GeyserRegistration.isStale(file.getParent(), token)) {
+                return new Status("restart the server to connect Geyser to its new tunnel", publicAddress);
+            }
             return reloadGeyser(publicAddress);
         } catch (IOException e) {
             return new Status("could not configure Geyser: " + e.getMessage(), null);

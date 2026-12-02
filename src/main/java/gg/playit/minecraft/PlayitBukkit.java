@@ -6,6 +6,7 @@ import gg.playit.api.model.ApiSuccess;
 import gg.playit.api.model.response.AgentNotice;
 import gg.playit.api.model.response.WebSession;
 import gg.playit.services.GeyserHook;
+import gg.playit.services.GeyserRegistration;
 import gg.playit.services.Service;
 import gg.playit.services.VoiceChatHook;
 import io.netty.channel.EventLoopGroup;
@@ -58,6 +59,12 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         /* adds settings that are newer than the server's config.yml */
         getConfig().options().copyDefaults(true);
         saveConfig();
+
+        /* Geyser starts NetherNet once every plugin is enabled, after this */
+        var geyser = server.getPluginManager().getPlugin(Service.GEYSER.pluginName);
+        if (geyser != null) {
+            GeyserRegistration.forgetStale(geyser.getDataFolder().toPath());
+        }
 
         var secretKey = getConfig().getString("agent-secret");
         resetConnection(secretKey);
