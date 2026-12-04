@@ -6,6 +6,7 @@ import gg.playit.api.model.ApiSuccess;
 import gg.playit.api.model.response.AgentNotice;
 import gg.playit.api.model.response.WebSession;
 import gg.playit.services.GeyserHook;
+import gg.playit.services.GeyserRegistration;
 import gg.playit.services.Service;
 import gg.playit.services.VoiceChatHook;
 import io.netty.channel.EventLoopGroup;
@@ -58,6 +59,12 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         /* adds settings that are newer than the server's config.yml */
         getConfig().options().copyDefaults(true);
         saveConfig();
+
+        /* Geyser starts NetherNet once every plugin is enabled, after this */
+        var geyser = server.getPluginManager().getPlugin(Service.GEYSER.pluginName);
+        if (geyser != null) {
+            GeyserRegistration.forgetStale(geyser.getDataFolder().toPath());
+        }
 
         var secretKey = getConfig().getString("agent-secret");
         resetConnection(secretKey);
@@ -124,6 +131,40 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
             geyserHook = new GeyserHook(this, geyser.getClass().getClassLoader());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             log.warning("cannot give Geyser the real address of Bedrock players: " + e);
+        }
+    }
+
+    /**
+     * Runs "/geyser reload" so Geyser reads its changed config.yml, when that disconnects no Bedrock player.
+     * Calls done once the reload is started. Scheduled tasks run only after the server started, so Geyser is running by then.
+     */
+    public void reloadGeyser(Runnable done) {
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (!server.getPluginManager().isPluginEnabled(Service.GEYSER.pluginName) || bedrockPlayers() != 0) {
+                return;
+            }
+            log.info("reloading Geyser to connect it to its tunnel");
+            if (server.dispatchCommand(server.getConsoleSender(), "geyser reload")) {
+                done.run();
+            } else {
+                log.warning("failed to reload Geyser, restart the server to connect Geyser to its tunnel");
+            }
+        });
+    }
+
+    /** The number of players connected to Geyser, or -1 when it is not known. */
+    public int bedrockPlayers() {
+        var geyser = server.getPluginManager().getPlugin(Service.GEYSER.pluginName);
+        if (geyser == null || !geyser.isEnabled()) {
+            return -1;
+        }
+        try {
+            var apiType = geyser.getClass().getClassLoader().loadClass("org.geysermc.geyser.api.GeyserApi");
+            var api = apiType.getMethod("api").invoke(null);
+            return ((List<?>) apiType.getMethod("onlineConnections").invoke(api)).size();
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            log.fine("cannot count Bedrock players: " + e);
+            return -1;
         }
     }
 

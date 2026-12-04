@@ -31,7 +31,7 @@ The playit plugin detects these plugins and makes them public.
 | Plugin | Tunnel | Setup |
 | ------ | ------ | ----- |
 | [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) | Simple Voice Chat | Automatic. Players are sent the tunnel address. Skipped when `voice_host` is set. |
-| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated, restart the server once to apply it. |
+| [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated and Geyser is reloaded once no Bedrock players are online. |
 | [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | TCP, Playit Premium | Create the tunnel on the website and select `votifier`. |
@@ -39,6 +39,8 @@ The playit plugin detects these plugins and makes them public.
 | [VoteSpeed](https://modrinth.com/plugin/votespeed) | TCP, Playit Premium | Create the tunnel on the website and select `votespeed`. |
 | [JExVote](https://modrinth.com/plugin/jexvote) | TCP, Playit Premium | Create the tunnel on the website and select `jexvote`. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
+
+The plugin creates the Minecraft Java, Simple Voice Chat and Geyser tunnels itself, so playit.gg does not let you create tunnels of these types for its agent. If you delete one, the plugin creates a new one.
 
 HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
 

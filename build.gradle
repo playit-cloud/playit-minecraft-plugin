@@ -5,7 +5,7 @@ plugins {
 }
 
 group = 'gg.playit.gg'
-version = '1.1.1'
+version = '1.1.2'
 
 def playitConstantsFile = file("src/main/java/gg/playit/minecraft/PlayitConstants.java")
 

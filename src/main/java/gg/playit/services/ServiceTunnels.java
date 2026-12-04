@@ -486,8 +486,12 @@ public class ServiceTunnels implements Runnable {
             var file = detector.dataFolder(Service.GEYSER).resolve("config.yml");
             var config = new GeyserConfig(file);
             if (config.isConfiguredFor(token)) {
+                if (GeyserRegistration.isStale(file.getParent(), token)) {
+                    /* a reload recovers the old registration too, only playit can drop it while the server starts */
+                    return new Status("restart the server to connect Geyser to its new tunnel", publicAddress);
+                }
                 if (geyserNeedsRestart) {
-                    return new Status("restart the server to connect Geyser to its tunnel", publicAddress);
+                    return reloadGeyser(publicAddress);
                 }
                 return new Status("online", publicAddress);
             }
@@ -498,10 +502,30 @@ public class ServiceTunnels implements Runnable {
             config.configure(token);
             config.save();
             geyserNeedsRestart = true;
-            return new Status("restart the server to connect Geyser to its tunnel", publicAddress);
+            if (GeyserRegistration.isStale(file.getParent(), token)) {
+                return new Status("restart the server to connect Geyser to its new tunnel", publicAddress);
+            }
+            return reloadGeyser(publicAddress);
         } catch (IOException e) {
             return new Status("could not configure Geyser: " + e.getMessage(), null);
         }
+    }
+
+    /* A reload disconnects every Bedrock player, so it waits until none are online. This is tried again on every refresh. */
+    private Status reloadGeyser(String publicAddress) {
+        int players = plugin.bedrockPlayers();
+        if (players < 0) {
+            return new Status("restart the server to connect Geyser to its tunnel", publicAddress);
+        }
+        if (players > 0) {
+            return new Status("Geyser connects to its tunnel when no Bedrock players are online,"
+                    + " or run \"/geyser reload\" to disconnect them now", publicAddress);
+        }
+        plugin.reloadGeyser(() -> {
+            geyserNeedsRestart = false;
+            requestRefresh();
+        });
+        return new Status("reloading Geyser to connect it to its tunnel", publicAddress);
     }
 
     /** The hostname of a tunnel without a port. Custom domains are preferred over generated names. */
