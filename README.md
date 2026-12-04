@@ -40,6 +40,8 @@ The playit plugin detects these plugins and makes them public.
 | [JExVote](https://modrinth.com/plugin/jexvote) | TCP, Playit Premium | Create the tunnel on the website and select `jexvote`. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
+The plugin creates the Minecraft Java, Simple Voice Chat and Geyser tunnels itself, so playit.gg does not let you create tunnels of these types for its agent. If you delete one, the plugin creates a new one.
+
 HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
 
 For voting, create a custom TCP tunnel with one port for the agent and select the plugin. Enter the tunnel's address and port on the voting sites.

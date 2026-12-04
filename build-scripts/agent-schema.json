@@ -6,6 +6,7 @@
         "name": "tunnel-type",
         "details": "minecraft-java"
       },
+      "allow_user_create": false,
       "schema": {
         "fields": {}
       }
@@ -15,6 +16,7 @@
         "name": "tunnel-type",
         "details": "mc-simple-voice-chat"
       },
+      "allow_user_create": false,
       "schema": {
         "fields": {}
       }
@@ -24,6 +26,7 @@
         "name": "tunnel-type",
         "details": "nethernet"
       },
+      "allow_user_create": false,
       "schema": {
         "fields": {}
       }
