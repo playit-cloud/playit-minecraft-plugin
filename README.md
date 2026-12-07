@@ -34,17 +34,17 @@ The playit plugin detects these plugins and makes them public.
 | [Geyser](https://geysermc.org/) | Minecraft Bedrock (NetherNet), Playit Premium | Automatic. Geyser's `config.yml` is updated and Geyser is reloaded once no Bedrock players are online. |
 | [Dynmap](https://www.spigotmc.org/resources/dynmap%C2%AE.274/) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
 | [BlueMap](https://modrinth.com/plugin/bluemap) | HTTPS, Playit Premium | Create the tunnel on the website, see below. |
-| [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | TCP, Playit Premium | Create the tunnel on the website and select `votifier`. |
-| [VotifierPlus](https://github.com/BenCodez/VotifierPlus) | TCP, Playit Premium | Create the tunnel on the website and select `votifierplus`. |
-| [VoteSpeed](https://modrinth.com/plugin/votespeed) | TCP, Playit Premium | Create the tunnel on the website and select `votespeed`. |
-| [JExVote](https://modrinth.com/plugin/jexvote) | TCP, Playit Premium | Create the tunnel on the website and select `jexvote`. |
+| [NuVotifier](https://github.com/NuVotifier/NuVotifier), [AzuVotifier](https://modrinth.com/plugin/azuvotifier) | Votifier, Playit Premium | Create a **Votifier** tunnel on the website. |
+| [VotifierPlus](https://github.com/BenCodez/VotifierPlus) | VotifierPlus, Playit Premium | Create a **VotifierPlus** tunnel on the website. |
+| [VoteSpeed](https://modrinth.com/plugin/votespeed) | VoteSpeed, Playit Premium | Create a **VoteSpeed** tunnel on the website. |
+| [JExVote](https://modrinth.com/plugin/jexvote) | JExVote, Playit Premium | Create a **JExVote** tunnel on the website. |
 | [Nova Modding Framwork](https://www.spigotmc.org/resources/nova-modding-framework-1-19-1-1-19-2.93648/) | ❌ | |
 
 The plugin creates the Minecraft Java, Simple Voice Chat and Geyser tunnels itself, so playit.gg does not let you create tunnels of these types for its agent. If you delete one, the plugin creates a new one.
 
 HTTPS tunnels are created on the website. [Create one](https://playit.gg/account/setup/new-tunnel) for the plugin's agent and select the plugin it is for under **Website**. A tunnel without a website selected is not used. Let's Encrypt certificates are requested and renewed by the plugin.
 
-For voting, create a custom TCP tunnel with one port for the agent and select the plugin. Enter the tunnel's address and port on the voting sites.
+For voting, [create a tunnel](https://playit.gg/account/setup/new-tunnel) for the plugin's agent using the tunnel type for your voting plugin (**Votifier**, **VotifierPlus**, **VoteSpeed**, or **JExVote**). Enter the tunnel's address and port on the voting sites.
 
 ### Player addresses
 

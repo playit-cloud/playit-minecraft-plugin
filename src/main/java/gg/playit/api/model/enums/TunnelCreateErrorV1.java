@@ -29,7 +29,12 @@ public enum TunnelCreateErrorV1 {
     InvalidSoftwareDescription("InvalidSoftwareDescription"),
     AccountHasFlaggedTunnel("AccountHasFlaggedTunnel"),
     AccountTunnelLimitReached("AccountTunnelLimitReached"),
-    AccountUnassignedTunnelLimitReached("AccountUnassignedTunnelLimitReached");
+    AccountUnassignedTunnelLimitReached("AccountUnassignedTunnelLimitReached"),
+    AgentDoesNotAllowTunnelType("AgentDoesNotAllowTunnelType"),
+    FieldNotEditable("FieldNotEditable"),
+    AgentTunnelTypeRequiresAgent("AgentTunnelTypeRequiresAgent"),
+    AgentTunnelTypeNotFound("AgentTunnelTypeNotFound"),
+    AgentVersionNeedsNewRelease("AgentVersionNeedsNewRelease");
 
     private final String value;
 

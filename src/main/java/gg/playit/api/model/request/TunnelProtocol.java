@@ -10,9 +10,11 @@ import jakarta.validation.constraints.NotNull;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
     @JsonSubTypes.Type(value = TunnelProtocol.TunnelTypeDetail.class, name = "tunnel-type"),
-    @JsonSubTypes.Type(value = TunnelProtocol.RawPorts.class, name = "raw-ports")
+    @JsonSubTypes.Type(value = TunnelProtocol.RawPorts.class, name = "raw-ports"),
+    @JsonSubTypes.Type(value = TunnelProtocol.AgentTunnelType.class, name = "agent-tunnel-type")
 })
-public sealed interface TunnelProtocol permits TunnelProtocol.TunnelTypeDetail, TunnelProtocol.RawPorts {
+public sealed interface TunnelProtocol permits TunnelProtocol.TunnelTypeDetail, TunnelProtocol.RawPorts, TunnelProtocol.AgentTunnelType {
     record TunnelTypeDetail(@NotNull TunnelType details) implements TunnelProtocol {}
     record RawPorts(@NotNull TunnelProtocolRawPorts details) implements TunnelProtocol {}
+    record AgentTunnelType(@NotNull TunnelProtocolAgentTunnelType details) implements TunnelProtocol {}
 }

@@ -8,5 +8,8 @@ import java.util.List;
 public record AgentSchema(
     AgentTunnelSchema default_schema,
     List<AgentSchemaForTunnelType> schemas,
-    Boolean only_explicit_schemas
+    Boolean only_explicit_schemas,
+    Boolean allow_user_tunnel_create,
+    List<AgentDefinedTunnelType> agent_tunnel_types,
+    AgentTunnelSchema agent_config_schema
 ) {}

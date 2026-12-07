@@ -50,30 +50,59 @@
           }
         }
       }
-    },
+    }
+  ],
+  "agent_tunnel_types": [
     {
-      "tunnel_type": {
-        "name": "custom-tcp",
-        "details": {
-          "min": 1,
-          "max": 1
-        }
+      "name": "jexvote",
+      "label": "JExVote",
+      "description": "Vote listener for JExVote.",
+      "port_type": "tcp",
+      "port_count": {
+        "type": "fixed",
+        "details": 1
       },
       "schema": {
-        "fields": {
-          "service": {
-            "label": "Plugin",
-            "description": "Which plugin the tunnel is for. Use votifier for NuVotifier and AzuVotifier.",
-            "value_type": "String",
-            "allow_null": false,
-            "variants": [
-              "jexvote",
-              "votespeed",
-              "votifier",
-              "votifierplus"
-            ]
-          }
-        }
+        "fields": {}
+      }
+    },
+    {
+      "name": "votespeed",
+      "label": "VoteSpeed",
+      "description": "Vote listener for VoteSpeed.",
+      "port_type": "tcp",
+      "port_count": {
+        "type": "fixed",
+        "details": 1
+      },
+      "schema": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "votifier",
+      "label": "Votifier",
+      "description": "Vote listener for NuVotifier, AzuVotifier, and other Votifier forks.",
+      "port_type": "tcp",
+      "port_count": {
+        "type": "fixed",
+        "details": 1
+      },
+      "schema": {
+        "fields": {}
+      }
+    },
+    {
+      "name": "votifierplus",
+      "label": "VotifierPlus",
+      "description": "Vote listener for VotifierPlus.",
+      "port_type": "tcp",
+      "port_count": {
+        "type": "fixed",
+        "details": 1
+      },
+      "schema": {
+        "fields": {}
       }
     }
   ]

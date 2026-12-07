@@ -44,7 +44,7 @@ import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
- * Creates tunnels for the other plugins on this server, except HTTPS tunnels, and keeps track of where each tunnel's traffic goes.
+ * Creates tunnels for the other plugins on this server, except HTTPS and voting tunnels, and keeps track of where each tunnel's traffic goes.
  * The local address of a tunnel always comes from the detected plugin.
  */
 public class ServiceTunnels implements Runnable {
@@ -195,7 +195,7 @@ public class ServiceTunnels implements Runnable {
         boolean pending = false;
 
         for (var tunnel : tunnels) {
-            nextRoutes.put(tunnel.internalId(), MINECRAFT_JAVA.equals(tunnel.type()) ? TunnelRoute.MINECRAFT_JAVA : TunnelRoute.BLOCKED);
+            nextRoutes.put(tunnel.internalId(), MINECRAFT_JAVA.equals(tunnel.tunnelType()) ? TunnelRoute.MINECRAFT_JAVA : TunnelRoute.BLOCKED);
         }
 
         for (var service : installed) {
@@ -214,7 +214,7 @@ public class ServiceTunnels implements Runnable {
                 continue;
             }
             if (tunnel == null) {
-                if (service.isSelectedOnWebsite()) {
+                if (service.isCreatedOnWebsite()) {
                     nextStatuses.put(service, new Status(missingTunnel(service, tunnels), null));
                     continue;
                 }
@@ -247,7 +247,7 @@ public class ServiceTunnels implements Runnable {
                 case GEYSER -> geyserStatus(tunnel);
                 case VOTIFIER, VOTIFIER_PLUS, VOTE_SPEED, JEX_VOTE -> {
                     for (var other : tunnels) {
-                        if (other != tunnel && other.chosen() == service && other.pending() == null && other.disabledReason() == null) {
+                        if (other != tunnel && service.uses(other.tunnelType(), other.agentTunnelType()) && other.pending() == null && other.disabledReason() == null) {
                             nextRoutes.put(other.internalId(), route(service, detected, other));
                         }
                     }
@@ -333,25 +333,43 @@ public class ServiceTunnels implements Runnable {
                 addresses.addAll(previous.addresses());
             }
             var address = tunnel.display_address();
-            var kind = Service.tunnelKind(tunnel.tunnel_type(), tunnel.port_type(), tunnel.port_count());
-            if (!Service.DYNMAP.uses(kind) || DOMAIN.matcher(address).matches()) {
+            if (!Service.DYNMAP.uses(tunnel.tunnel_type(), tunnel.agent_tunnel_type()) || DOMAIN.matcher(address).matches()) {
                 addresses.add(address);
             }
             if (!addresses.isEmpty()) {
-                tunnels.put(tunnel.id(), new Tunnel(tunnel.id(), tunnel.internal_id(), tunnel.name(), kind, List.copyOf(addresses), tunnel.disabled_reason(), null, TunnelAssigner.chosenService(tunnel.agent_config())));
+                tunnels.put(tunnel.id(), new Tunnel(
+                        tunnel.id(),
+                        tunnel.internal_id(),
+                        tunnel.name(),
+                        tunnel.tunnel_type(),
+                        tunnel.agent_tunnel_type(),
+                        List.copyOf(addresses),
+                        tunnel.disabled_reason(),
+                        null,
+                        TunnelAssigner.chosenService(tunnel.agent_config())
+                ));
             }
         }
 
         var all = new ArrayList<>(tunnels.values());
         var pending = success.data().pending();
-        /* pending tunnels come without their config */
+        /* pending HTTPS tunnels come without their config, so their selected service is read from the tunnel list */
         var details = new HashMap<String, Service>();
-        if (!pending.isEmpty()) {
+        if (pending.stream().anyMatch(tunnel -> Service.DYNMAP.uses(tunnel.tunnel_type(), tunnel.agent_tunnel_type()))) {
             listTunnels().forEach(tunnel -> details.put(tunnel.id(), chosenService(tunnel)));
         }
         for (AgentPendingTunnelV1 tunnel : pending) {
-            var kind = Service.tunnelKind(tunnel.tunnel_type(), tunnel.port_type(), tunnel.port_count());
-            all.add(new Tunnel(tunnel.id(), 0, tunnel.name(), kind, List.of(), null, tunnel.status_msg(), details.get(tunnel.id())));
+            all.add(new Tunnel(
+                    tunnel.id(),
+                    0,
+                    tunnel.name(),
+                    tunnel.tunnel_type(),
+                    tunnel.agent_tunnel_type(),
+                    List.of(),
+                    null,
+                    tunnel.status_msg(),
+                    details.get(tunnel.id())
+            ));
         }
         return all;
     }
@@ -369,15 +387,18 @@ public class ServiceTunnels implements Runnable {
         }
     }
 
-    /** HTTPS and TCP tunnels are made on the website, where their service is selected. */
+    /** HTTPS and voting tunnels are made on the website. */
     private static String missingTunnel(Service service, List<Tunnel> tunnels) {
-        for (var tunnel : tunnels) {
-            if (service.uses(tunnel.type()) && tunnel.chosen() == null) {
-                return "tunnel \"" + tunnel.name() + "\" has no service selected, choose one at https://playit.gg/account/tunnels/" + tunnel.id() + "/origin";
+        if (service.isHttps()) {
+            for (var tunnel : tunnels) {
+                if (service.uses(tunnel.tunnelType(), tunnel.agentTunnelType()) && tunnel.chosen() == null) {
+                    return "tunnel \"" + tunnel.name() + "\" has no service selected, choose one at https://playit.gg/account/tunnels/" + tunnel.id() + "/origin";
+                }
             }
+            return "needs an HTTPS tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel and select "
+                    + service.label;
         }
-        return "needs " + (service.isHttps() ? "an HTTPS" : "a TCP") + " tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel and select "
-                + service.label;
+        return "needs a " + service.label + " tunnel (requires Playit Premium). Create one for this agent at https://playit.gg/account/setup/new-tunnel";
     }
 
     /** Returns null when a tunnel exists or was created, otherwise why there is none. */
@@ -437,7 +458,8 @@ public class ServiceTunnels implements Runnable {
             case RequiresPlayitPremium, RegionRequiresPlayitPremium, PublicPortRequiresPlayitPremium ->
                     "this tunnel requires Playit Premium, see https://playit.gg/premium";
             case RequiresVerifiedAccount -> "verify the email of your playit.gg account first";
-            case InvalidTunnelConfig, AgentVersionTooOld -> "this version of the plugin does not support the tunnel type, update the playit plugin";
+            case InvalidTunnelConfig, AgentVersionTooOld, AgentVersionNeedsNewRelease, AgentTunnelTypeNotFound ->
+                    "this version of the plugin does not support the tunnel type, update the playit plugin";
             case AccountTunnelLimitReached, AccountUnassignedTunnelLimitReached -> "your playit.gg account has too many tunnels";
             default -> error.getValue();
         };

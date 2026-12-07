@@ -12,6 +12,7 @@ public record AgentTunnelV1(
     PortType port_type,
     int port_count,
     String tunnel_type,
+    String agent_tunnel_type,
     String tunnel_type_display,
     AgentTunnelConfig agent_config,
     String disabled_reason

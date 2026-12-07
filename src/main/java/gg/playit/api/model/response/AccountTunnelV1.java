@@ -15,6 +15,7 @@ public record AccountTunnelV1(
     boolean user_enabled,
     List<AccountTunnelOfflineReason> offline_reasons,
     TunnelType tunnel_type,
+    String agent_tunnel_type,
     PortType port_type,
     int port_count,
     String firewall_id,

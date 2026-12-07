@@ -8,6 +8,7 @@ public record AgentPendingTunnelV1(
     String id,
     String name,
     String tunnel_type,
+    String agent_tunnel_type,
     String tunnel_type_display,
     PortType port_type,
     int port_count,
