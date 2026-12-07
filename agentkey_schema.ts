@@ -10,11 +10,17 @@ abstract class ApiBase {
 	async v1_schemas_get(req: ReqSchemasGetV1): Promise<ApiResult<SchemaData, SchemaGetError>> {
 		return await this._call("/v1/schemas/get", req) as ApiResult<SchemaData, SchemaGetError>;
 	}
+	async v1_tunnels_alloc_restore(req: ReqTunnelsAllocRestoreV1): Promise<ApiResult<TunnelAllocRestoreV1, TunnelAllocRestoreErrorV1>> {
+		return await this._call("/v1/tunnels/alloc-restore", req) as ApiResult<TunnelAllocRestoreV1, TunnelAllocRestoreErrorV1>;
+	}
 	async v1_tunnels_config(req: ReqTunnelsConfigV1): Promise<ApiResult<undefined, TunnelConfigError>> {
 		return await this._call("/v1/tunnels/config", req) as ApiResult<undefined, TunnelConfigError>;
 	}
 	async v1_tunnels_propset(req: ReqTunnelsPropset): Promise<ApiResult<undefined, TunnelPropSetError>> {
 		return await this._call("/v1/tunnels/propset", req) as ApiResult<undefined, TunnelPropSetError>;
+	}
+	async v1_tunnels_regionset(req: ReqTunnelsRegionsetV1): Promise<ApiResult<ObjectId, TunnelRegionsetErrorV1>> {
+		return await this._call("/v1/tunnels/regionset", req) as ApiResult<ObjectId, TunnelRegionsetErrorV1>;
 	}
 	async v1_tunnels_typeset(req: ReqTunnelsTypeset): Promise<ApiResult<undefined, TunnelTypeSetError>> {
 		return await this._call("/v1/tunnels/typeset", req) as ApiResult<undefined, TunnelTypeSetError>;
@@ -22,11 +28,23 @@ abstract class ApiBase {
 	async v1_agents_rundata(): Promise<ApiResultNoFail<AgentRunDataV1>> {
 		return await this._call("/v1/agents/rundata", {}) as ApiResultNoFail<AgentRunDataV1>;
 	}
+	async v1_agents_details(): Promise<ApiResultNoFail<AgentDetailsV1>> {
+		return await this._call("/v1/agents/details", {}) as ApiResultNoFail<AgentDetailsV1>;
+	}
+	async v1_agents_config_set(req: ReqAgentsConfigSetV1): Promise<ApiResult<AgentTunnelConfig, AgentConfigSetError>> {
+		return await this._call("/v1/agents/config/set", req) as ApiResult<AgentTunnelConfig, AgentConfigSetError>;
+	}
 	async info_pops(): Promise<ApiResultNoFail<PlayitPops>> {
 		return await this._call("/info/pops", {}) as ApiResultNoFail<PlayitPops>;
 	}
+	async info_regions(): Promise<ApiResultNoFail<PlayitRegions>> {
+		return await this._call("/info/regions", {}) as ApiResultNoFail<PlayitRegions>;
+	}
 	async login_signin(req: ReqLoginSignin): Promise<ApiResult<WebSession, SigninFail>> {
 		return await this._call("/login/signin", req) as ApiResult<WebSession, SigninFail>;
+	}
+	async login_apply(req: ReqLoginApply): Promise<ApiResultNoFail<WebSession>> {
+		return await this._call("/login/apply", req) as ApiResultNoFail<WebSession>;
 	}
 	async login_clearcookie(): Promise<ApiResultNoFail<ClearWebSession>> {
 		return await this._call("/login/clearcookie", {}) as ApiResultNoFail<ClearWebSession>;
@@ -67,8 +85,11 @@ abstract class ApiBase {
 	async tunnels_enable(req: ReqTunnelsEnable): Promise<ApiResult<undefined, TunnelEnableError>> {
 		return await this._call("/tunnels/enable", req) as ApiResult<undefined, TunnelEnableError>;
 	}
-	async tunnels_proxy_set(req: ReqTunnelsProxySet): Promise<ApiResult<undefined, TunnelProxySetError>> {
-		return await this._call("/tunnels/proxy/set", req) as ApiResult<undefined, TunnelProxySetError>;
+	async tunnels_cve_list(req: ReqTunnelsCveList): Promise<ApiResultNoFail<TunnelCveDiscoveries>> {
+		return await this._call("/tunnels/cve/list", req) as ApiResultNoFail<TunnelCveDiscoveries>;
+	}
+	async tunnels_cve_resolve(req: ReqTunnelsCveResolve): Promise<ApiResult<undefined, TunnelCveResolveError>> {
+		return await this._call("/tunnels/cve/resolve", req) as ApiResult<undefined, TunnelCveResolveError>;
 	}
 	async claim_setup(req: ReqClaimSetup): Promise<ApiResult<ClaimSetupResponse, ClaimSetupError>> {
 		return await this._call("/claim/setup", req) as ApiResult<ClaimSetupResponse, ClaimSetupError>;
@@ -106,16 +127,27 @@ abstract class ApiBase {
 	async charge_refund(req: ReqChargeRefund): Promise<ApiResult<undefined, ChargeRefundError>> {
 		return await this._call("/charge/refund", req) as ApiResult<undefined, ChargeRefundError>;
 	}
+	async proto_mtu_submit(req: ReqProtoMtuSubmit): Promise<ApiResult<ProtoMtuSubmit, ProtoMtuSubmitError>> {
+		return await this._call("/proto/mtu_submit", req) as ApiResult<ProtoMtuSubmit, ProtoMtuSubmitError>;
+	}
 	async query_region(req: ReqQueryRegion): Promise<ApiResult<QueryRegion, QueryRegionError>> {
 		return await this._call("/query/region", req) as ApiResult<QueryRegion, QueryRegionError>;
+	}
+	async health(): Promise<ApiResultNoFail<HealthResponse>> {
+		return await this._call("/health", {}) as ApiResultNoFail<HealthResponse>;
+	}
+	async status_page(): Promise<ApiResultNoFail<StatusPage>> {
+		return await this._call("/status-page", {}) as ApiResultNoFail<StatusPage>;
 	}
 }
 export default ApiBase;
 
-export type ApiResponseError = { type: "validation", message: string }
+export type ApiResponseError = { type: "validation", message: String }
 	| { type: "path-not-found", message: PathNotFound }
 	| { type: "auth", message: AuthError }
-	| { type: "internal", message: ApiInternalError };
+	| { type: "internal", message: ApiInternalError }
+	| { type: "origin-unavailable", message: OriginUnavailable }
+	| { type: "challenge-required", message: ChallengeRequired };
 
 export type String = string;
 
@@ -138,15 +170,25 @@ export type AuthError = "AuthRequired"
 	| "AccountDoesNotExist"
 	| "AdminOnly"
 	| "InvalidToken"
-	| "TotpRequred"
+	| "TotpRequired"
 	| "NotAllowedWithReadOnly"
 	| "DefaultAgentBlocked"
 	| "AgentNotSelfManaged"
 	| "SelfManagedAgentCanOnlyAffectSelf"
-	| "AccountNotAuthorized";
+	| "AccountNotAuthorized"
+	| "ApiKeyScopeRequiresPremium";
 
 export type ApiInternalError = {
 	trace_id: String;
+};
+
+export type OriginUnavailable = {
+	ray_id: String;
+};
+
+export type ChallengeRequired = {
+	ray_id: String;
+	challenge_url: String;
 };
 
 export type ApiResult<S, F> = { status: "success", data: S } | { status: "fail", data: F } | { status: "error", data: ApiResponseError };
@@ -167,16 +209,21 @@ export type AccountTunnelV1 = {
 	created_at: DateTimeUtc;
 	name: Option<String>;
 	user_enabled: bool;
+	disabled_by_admin: bool;
 	offline_reasons: Option<Vec<AccountTunnelOfflineReason>>;
 	tunnel_type: Option<TunnelType>;
+	agent_tunnel_type?: Option<String>;
 	port_type: PortType;
 	port_count: u16;
 	firewall_id: Option<Uuid>;
 	props: AccountTunnelProps;
 	origin: AccountTunnelOrigin;
 	port_allocation_requests: Vec<PortAllocationRequest>;
+	allocation_deleted?: Option<DeletedAllocation>;
 	public_allocations: Vec<PublicAllocation>;
 	connect_addresses: Vec<ConnectAddress>;
+	region_change?: Option<RegionChangeV1>;
+	nethernet_token?: Option<String>;
 };
 
 export type Uuid = string;
@@ -188,12 +235,21 @@ export type bool = boolean;
 export type AccountTunnelOfflineReason = "OriginNotSet"
 	| "AgentDisabled"
 	| "AgentOverLimit"
-	| "TunnelDisabled"
+	| "RequiresTunnelDescription"
+	| "TunnelDisabledByAdmin"
+	| "TunnelDisabledByUser"
 	| "PublicAllocationMissing"
-	| "PublicAllocationPending";
+	| "PublicAllocationPending"
+	| "SubscriptionNotStarted"
+	| "SubscriptionEnded"
+	| "FirewallRequiresPremium"
+	| "FirewallOverLimit"
+	| "CveDiscoveryUnresolved";
 
 export type TunnelType = "minecraft-java"
 	| "minecraft-bedrock"
+	| "nethernet"
+	| "nethernet-with-signaling"
 	| "valheim"
 	| "terraria"
 	| "starbound"
@@ -203,7 +259,18 @@ export type TunnelType = "minecraft-java"
 	| "https"
 	| "hytale"
 	| "project-zomboid"
-	| "vintage-story";
+	| "vintage-story"
+	| "mc-simple-voice-chat"
+	| "ssh"
+	| "beam-mp"
+	| "left-4-dead-2"
+	| "veloren"
+	| "scp-secret-laboratory"
+	| "necesse"
+	| "killing-floor"
+	| "garrys-mod"
+	| "factorio"
+	| "palworld";
 
 export type PortType = "tcp"
 	| "udp"
@@ -213,11 +280,25 @@ export type u16 = number;
 
 export type AccountTunnelProps = {
 	hostname_verify_level: HostnameVerifyLevel;
+	app_protect_level: u32;
+	http_firewall_ignore_acme: bool;
+	playit_cve_detect_action?: Option<CveDetectAction>;
+	playit_cve_detect_threshold?: Option<CveDetectCertainty>;
 };
 
 export type HostnameVerifyLevel = "None"
 	| "NoRawIp"
 	| "NoAutoName";
+
+export type u32 = number;
+
+export type CveDetectAction = "NoAction"
+	| "Notify"
+	| "NotifyAndDisable";
+
+export type CveDetectCertainty = "Possible"
+	| "Likely"
+	| "Confirmed";
 
 export type AccountTunnelOrigin = { type: "not-set", details: TunnelOriginNotSet }
 	| { type: "agent", details: TunnelToAgent };
@@ -250,21 +331,23 @@ export type TunnelToAgent = {
 
 export type InvalidTunnelConfig = {
 	agent_schema_id: Uuid;
-	current_schema: AgentTunnelSchema;
-	target_schema: Option<AgentTunnelSchema>;
+	current_schema: ConfigSchema;
+	target_schema: Option<ConfigSchema>;
+	error?: Option<AgentSchemaValidationError>;
 };
 
-export type AgentTunnelSchema = {
-	fields: { [key in String]: AgentTunnelSchemaField };
+export type ConfigSchema = {
+	fields: { [key in String]: ConfigSchemaField };
 };
 
-export type AgentTunnelSchemaField = {
+export type ConfigSchemaField = {
 	label?: Option<String>;
 	description?: Option<String>;
 	value_type: AgentTunnelAttrType;
 	allow_null: bool;
 	default_value?: Option<String>;
 	variants?: Option<Vec<String>>;
+	control?: FieldControl;
 };
 
 export type AgentTunnelAttrType = "Ip"
@@ -279,12 +362,34 @@ export type AgentTunnelAttrType = "Ip"
 	| "Boolean"
 	| "String";
 
+export type FieldControl = "user_controlled"
+	| "user_shared"
+	| "user_readonly"
+	| "hidden";
+
+export type AgentSchemaValidationError = { error: "NoSchemaFound", field: null }
+	| { error: "TooManyFields", field: null }
+	| { error: "TunnelTypeNotSupported", field: TunnelEndpointPortRequirements }
+	| { error: "UnknownField", field: String }
+	| { error: "MissingRequiredField", field: String }
+	| { error: "InvalidValueForType", field: String }
+	| { error: "ValueNotInVariants", field: String }
+	| { error: "AgentTunnelTypeNotSupported", field: String }
+	| { error: "FieldRepeated", field: String };
+
+export type TunnelEndpointPortRequirements = {
+	tunnel_type: Option<TunnelType>;
+	port_type: PortType;
+	port_count: u16;
+};
+
 export type PortAllocationRequest = {
 	id: Uuid;
 	status: PortAllocationStatus;
 	region: PlayitNetwork;
 	public_port?: Option<u16>;
 	public_ip?: Option<IpAddr>;
+	replaces_alloc_id?: Option<Uuid>;
 };
 
 export type PortAllocationStatus = "Pending"
@@ -302,13 +407,13 @@ export type PlayitNetwork = "global"
 	| "south-america"
 	| "chile"
 	| "seattle-washington"
-	| "los-angeles-california"
+	| "california"
 	| "denver-colorado"
 	| "dallas-texas"
 	| "chicago-illinois"
 	| "new-york"
-	| "_NaReserved1"
-	| "_NaReserved2"
+	| "miami"
+	| "atlanta"
 	| "united-kingdom"
 	| "germany"
 	| "sweden"
@@ -316,9 +421,28 @@ export type PlayitNetwork = "global"
 	| "romania"
 	| "_Test"
 	| "japan"
-	| "australia";
+	| "australia"
+	| "stage-seattle"
+	| "stage-frankfurt"
+	| "_Reserved3"
+	| "_Reserved4"
+	| "_Reserved5"
+	| "_Reserved6"
+	| "_Reserved7"
+	| "_Reserved8";
 
 export type IpAddr = string;
+
+export type DeletedAllocation = {
+	alloc_id: Uuid;
+	ip_region: PlayitNetwork;
+	ip: IpAddr;
+	port: u16;
+	port_count: u16;
+	port_type: PortType;
+	created_at: DateTimeUtc;
+	removed_at: DateTimeUtc;
+};
 
 export type PublicAllocation = { type: "PortAllocation", details: PortAllocation }
 	| { type: "Gateway", details: GatewayAllocation };
@@ -333,6 +457,8 @@ export type PortAllocation = {
 	port_count: u16;
 	port_type: PortType;
 	expire_notice: Option<ExpireNotice>;
+	replaces_alloc_id?: Option<Uuid>;
+	scheduled_removal_at?: Option<DateTimeUtc>;
 };
 
 export type ExpireNotice = {
@@ -408,6 +534,23 @@ export type DomainMode = "Ip"
 	| "SrvAndIp"
 	| "Hostname";
 
+export type RegionChangeV1 = { state: "allocating", details: RegionChangeAllocating }
+	| { state: "overlapping", details: RegionChangeOverlapping };
+
+export type RegionChangeAllocating = {
+	request_id: Uuid;
+	target_region: PlayitNetwork;
+	status: PortAllocationStatus;
+};
+
+export type RegionChangeOverlapping = {
+	old_alloc_id: Uuid;
+	new_alloc_id: Uuid;
+	new_region: PlayitNetwork;
+	old_region: PlayitNetwork;
+	old_removed_at: DateTimeUtc;
+};
+
 export type Undefined = undefined;
 
 export type ReqTunnelsCreateV1 = {
@@ -420,12 +563,19 @@ export type ReqTunnelsCreateV1 = {
 };
 
 export type TunnelProtocol = { type: "tunnel-type", details: TunnelType }
-	| { type: "raw-ports", details: TunnelProtocolRawPorts };
+	| { type: "raw-ports", details: TunnelProtocolRawPorts }
+	| { type: "agent-tunnel-type", details: TunnelProtocolAgentTunnelType };
 
 export type TunnelProtocolRawPorts = {
 	port_type: PortType;
 	port_count: u16;
 	software_description: String;
+};
+
+export type TunnelProtocolAgentTunnelType = {
+	name: String;
+	port_type: PortType;
+	port_count: u16;
 };
 
 export type AccountTunnelOriginCreate = { type: "agent", data: AgentOrigin };
@@ -474,8 +624,6 @@ export type TunnelCreateErrorV1 = "AgentNotFound"
 	| "RegionNotSupported"
 	| "InvalidTunnelConfig"
 	| "FirewallNotFound"
-	| "TunnelNameIsNotAscii"
-	| "TunnelNameTooLong"
 	| "PortAllocDoesNotMatchPortDetails"
 	| "RegionRequiresPlayitPremium"
 	| "PortAllocCurrentlyAssigned"
@@ -483,11 +631,18 @@ export type TunnelCreateErrorV1 = "AgentNotFound"
 	| "AgentVersionTooOld"
 	| "RequiresPlayitPremium"
 	| "EndpointDoesNotSupportProtocol"
+	| "AccountHasFlaggedTunnel"
 	| "InvalidGatewayId"
 	| "GatewayAlreadyHasTunnelType"
 	| "GatewayDoesNotSupportTunnelType"
 	| "TunnelTypeBlockedOnRegion"
-	| "InvalidSoftwareDescription";
+	| "AccountTunnelLimitReached"
+	| "AccountUnassignedTunnelLimitReached"
+	| "AgentDoesNotAllowTunnelType"
+	| "FieldNotEditable"
+	| "AgentTunnelTypeRequiresAgent"
+	| "AgentTunnelTypeNotFound"
+	| "AgentVersionNeedsNewRelease";
 
 export type ReqSchemasGetV1 = {
 	id: Uuid;
@@ -499,14 +654,18 @@ export type SchemaData = {
 };
 
 export type AgentSchema = {
-	default_schema?: Option<AgentTunnelSchema>;
+	default_schema?: Option<ConfigSchema>;
 	schemas?: Vec<AgentSchemaForTunnelType>;
 	only_explicit_schemas?: bool;
+	allow_user_tunnel_create?: bool;
+	agent_tunnel_types?: Vec<AgentDefinedTunnelType>;
+	agent_config_schema?: Option<ConfigSchema>;
 };
 
 export type AgentSchemaForTunnelType = {
 	tunnel_type: AgentSchemaTunnelType;
-	schema?: Option<AgentTunnelSchema>;
+	schema?: Option<ConfigSchema>;
+	allow_user_create?: Option<bool>;
 };
 
 export type AgentSchemaTunnelType = { name: "custom-tcp", details: AgentTunnelTypeSupportedPorts }
@@ -519,7 +678,42 @@ export type AgentTunnelTypeSupportedPorts = {
 	max: u16;
 };
 
+export type AgentDefinedTunnelType = {
+	name: String;
+	label: String;
+	description?: Option<String>;
+	port_type: PortType;
+	port_count: PortCountRule;
+	schema?: Option<ConfigSchema>;
+	allow_user_create?: Option<bool>;
+};
+
+export type PortCountRule = { type: "fixed", details: u16 }
+	| { type: "range", details: AgentTunnelTypeSupportedPorts }
+	| { type: "options", details: Vec < u16 > }
+	| { type: "any", details: null };
+
 export type SchemaGetError = "SchemaNotFound";
+
+export type ReqTunnelsAllocRestoreV1 = {
+	tunnel_id: Uuid;
+	region?: Option<PlayitNetwork>;
+	allow_port_change?: bool;
+};
+
+export type TunnelAllocRestoreV1 = {
+	request_id: Uuid;
+	region: PlayitNetwork;
+	public_port: Option<u16>;
+};
+
+export type TunnelAllocRestoreErrorV1 = "RequiresPlayitPremium"
+	| "TunnelNotFound"
+	| "AllocationExists"
+	| "NoPreviousAllocation"
+	| "RegionNotSupported"
+	| "RestoreNotSupportedForTunnel"
+	| "PortNotAvailableInRegion";
 
 export type ReqTunnelsConfigV1 = {
 	tunnel_id: Uuid;
@@ -534,21 +728,10 @@ export type TunnelConfigError = { error: "TunnelNotFound", details: null }
 	| { error: "SelfManagedAgentCannotReassignTunnel", details: null }
 	| { error: "InvalidConfig", details: AgentSchemaValidationError }
 	| { error: "ConfigNotCompatibleWithAgent", details: null }
-	| { error: "NothingToUpdate", details: null };
-
-export type AgentSchemaValidationError = { error: "NoSchemaFound", field: null }
-	| { error: "TooManyFields", field: null }
-	| { error: "TunnelTypeNotSupported", field: TunnelEndpointPortRequirements }
-	| { error: "UnknownField", field: String }
-	| { error: "MissingRequiredField", field: String }
-	| { error: "InvalidValueForType", field: String }
-	| { error: "ValueNotInVariants", field: String };
-
-export type TunnelEndpointPortRequirements = {
-	tunnel_type: Option<TunnelType>;
-	port_type: PortType;
-	port_count: u16;
-};
+	| { error: "NothingToUpdate", details: null }
+	| { error: "AgentDoesNotAllowTunnelType", details: null }
+	| { error: "FieldNotEditable", details: String }
+	| { error: "AgentVersionNeedsNewRelease", details: null };
 
 export type ReqTunnelsPropset = {
 	tunnel_id: Uuid;
@@ -556,22 +739,43 @@ export type ReqTunnelsPropset = {
 };
 
 export type PropsetDetails = { type: "hostname_verify_level", value: HostnameVerifyLevel }
-	| { type: "custom_tunnel_details", value: String };
+	| { type: "app_protect_level", value: u32 }
+	| { type: "http_firewall_ignore_acme", value: bool }
+	| { type: "custom_tunnel_details", value: String }
+	| { type: "playit_cve_detect_action", value: Option < CveDetectAction > }
+	| { type: "playit_cve_detect_threshold", value: Option < CveDetectCertainty > };
 
-export type TunnelPropSetError = "RequiresPermium"
+export type TunnelPropSetError = "RequiresPremium"
 	| "TunnelNotFound"
 	| "PropertyValueNotSupportedForTunnelType"
 	| "PropertyValueInvalid";
+
+export type ReqTunnelsRegionsetV1 = {
+	tunnel_id: Uuid;
+	region: PlayitNetwork;
+	allow_port_change: bool;
+};
+
+export type TunnelRegionsetErrorV1 = "RequiresPlayitPremium"
+	| "TunnelNotFound"
+	| "RegionNotSupported"
+	| "AlreadyInRegion"
+	| "RegionChangePending"
+	| "NoCurrentAllocation"
+	| "RegionChangeNotSupportedForTunnel";
 
 export type ReqTunnelsTypeset = {
 	tunnel_id: Uuid;
 	tunnel_type: TunnelType;
 };
 
-export type TunnelTypeSetError = "RequiresPermium"
+export type TunnelTypeSetError = "RequiresPremium"
 	| "TunnelNotFound"
 	| "TunnelHasInvalidSettingsForType"
-	| "CannotChangeTunnelType";
+	| "CannotChangeTunnelType"
+	| "AgentDoesNotAllowTunnelType"
+	| "SavedFieldNotEditableForType"
+	| "AgentVersionNeedsNewRelease";
 
 export type ReqAgentsRundataV1 = object;
 
@@ -591,9 +795,10 @@ export type AgentTunnelV1 = {
 	port_type: PortType;
 	port_count: u16;
 	tunnel_type: Option<String>;
+	agent_tunnel_type?: Option<String>;
 	tunnel_type_display: String;
 	agent_config: AgentTunnelConfig;
-	disabled_reason: Option<Cow<'static,str>>;
+	disabled_reason: Option<String>;
 };
 
 export type u64 = number;
@@ -602,6 +807,7 @@ export type AgentPendingTunnelV1 = {
 	id: Uuid;
 	name: String;
 	tunnel_type: Option<String>;
+	agent_tunnel_type?: Option<String>;
 	tunnel_type_display: String;
 	port_type: PortType;
 	port_count: u16;
@@ -610,7 +816,7 @@ export type AgentPendingTunnelV1 = {
 
 export type AgentNotice = {
 	priority: AgentNoticePriority;
-	message: Cow<'static,str>;
+	message: String;
 	resolve_link: Option<String>;
 };
 
@@ -627,6 +833,52 @@ export type AgentPermissions = {
 export type AccountStatus = "guest"
 	| "email-not-verified"
 	| "verified";
+
+export type ReqAgentsDetailsV1 = object;
+
+export type AgentDetailsV1 = {
+	config: AgentConfigValues;
+	account: AgentAccountDetails;
+};
+
+export type AgentConfigValues = {
+	schema_id: Option<Uuid>;
+	values: AgentTunnelConfig;
+	invalid: Option<AgentConfigInvalid>;
+};
+
+export type AgentConfigInvalid = { reason: "DoesNotFitSchema", details: AgentSchemaValidationError }
+	| { reason: "FormatNotSupported", details: i32 }
+	| { reason: "Unreadable", details: null };
+
+export type i32 = number;
+
+export type AgentAccountDetails = {
+	account_id: u64;
+	account_status: AccountStatus;
+	has_premium: bool;
+	agent_is_self_managed: bool;
+	features: AgentAccountFeatures;
+};
+
+export type AgentAccountFeatures = {
+	https_tunnels: bool;
+	regional_tunnels: bool;
+	unprotected_tcp_tunnels: bool;
+};
+
+export type ReqAgentsConfigSetV1 = {
+	agent_id?: Option<Uuid>;
+	config: AgentTunnelConfig;
+};
+
+export type AgentConfigSetError = { error: "MissingAgentId", details: null }
+	| { error: "AgentNotFound", details: null }
+	| { error: "AgentVersionUnknown", details: null }
+	| { error: "FieldNotEditable", details: String }
+	| { error: "InvalidConfig", details: AgentSchemaValidationError }
+	| { error: "AgentVersionNeedsNewRelease", details: null }
+	| { error: "SavedConfigFormatNotSupported", details: null };
 
 export type ReqInfoPops = object;
 
@@ -669,7 +921,105 @@ export type PlayitPop = "Any"
 	| "Romania"
 	| "USNewYork"
 	| "USDenver"
-	| "Staging";
+	| "Staging"
+	| "USAtlanta"
+	| "StageSeattle"
+	| "StageFrankfurt";
+
+export type ReqInfoRegions = object;
+
+export type PlayitRegions = {
+	groups: Vec<RegionGroup>;
+	regions: Vec<RegionInfo>;
+	datacenters: Vec<DatacenterInfo>;
+};
+
+export type RegionGroup = {
+	id: PlayitRegionGroup;
+	title: String;
+};
+
+export type PlayitRegionGroup = "global"
+	| "north-america"
+	| "europe"
+	| "asia"
+	| "south-america"
+	| "oceania";
+
+export type RegionInfo = {
+	id: PlayitNetwork;
+	required_tier: RegionPaymentTier;
+	group_id: PlayitRegionGroup;
+	title: String;
+	routing_title: String;
+	datacenter_ids: Vec<u32>;
+	min_agent_version: Option<String>;
+	allows_unprotected_tcp: bool;
+};
+
+export type RegionPaymentTier = "free"
+	| "playit-premium";
+
+export type DatacenterInfo = {
+	id: u32;
+	region: PlayitNetwork;
+	name: PlayitDataCenter;
+	title: String;
+	lat: f64;
+	lon: f64;
+};
+
+export type PlayitDataCenter = "SameDc"
+	| "FremontCa"
+	| "Atlanta"
+	| "Stockholm"
+	| "Tokyo"
+	| "Singapore"
+	| "Sydney"
+	| "SaoPaulo"
+	| "Warsaw"
+	| "Mumbai"
+	| "Santiago"
+	| "Frankfurt"
+	| "Madrid"
+	| "London"
+	| "Bucharest"
+	| "LosAngeles"
+	| "NewYork"
+	| "Seattle"
+	| "Denver"
+	| "Dallas"
+	| "Miami"
+	| "Chicago"
+	| "StageSeattle"
+	| "StageFrankfurt"
+	| "_LosAngeles1"
+	| "_TelAviv1"
+	| "_Chicago1"
+	| "_Dallas1"
+	| "_MexicoCity1"
+	| "_Miami1"
+	| "_SeattleStage1"
+	| "_SingaporeStage1"
+	| "_Toronto1"
+	| "_London1"
+	| "_Amsterdam1"
+	| "_FrankfurtStage1"
+	| "_Paris1"
+	| "_Seoul1"
+	| "_Madrid1"
+	| "_Melbourne1"
+	| "_LasVegas1"
+	| "_Mumbai1"
+	| "_KansasCity1"
+	| "_Honolulu1"
+	| "_Dallas2"
+	| "_NewYork1"
+	| "_Miami2"
+	| "_Bangalore1"
+	| "_Delhi1";
+
+export type f64 = number;
 
 export type ReqLoginSignin = LoginCredentials;
 
@@ -695,8 +1045,6 @@ export type WebAuthToken = {
 	show_admin: bool;
 };
 
-export type u32 = number;
-
 export type TotpStatus = { status: "required" }
 	| { status: "not-setup" }
 	| { status: "signed" } & SignedEpoch;
@@ -708,13 +1056,18 @@ export type SignedEpoch = {
 export type SigninFail = "IncorrectCredentials"
 	| "AccountBanned";
 
+export type ReqLoginApply = {
+	token: String;
+};
+
 export type ReqLoginClearcookie = object;
 
 export type ClearWebSession = object;
 
 export type ReqLoginCreateGuest = object;
 
-export type LoginCreateGuestError = "Blocked";
+export type LoginCreateGuestError = "Blocked"
+	| "NoLongerSupported";
 
 export type ReqLoginGuest = object;
 
@@ -793,13 +1146,15 @@ export type TunnelCreateError = "DefaultAgentNotSupported"
 	| "ManagedMissingAgentId"
 	| "InvalidPortCount"
 	| "RequiresVerifiedAccount"
-	| "InvalidTunnelName"
 	| "FirewallNotFound"
 	| "AllocInvalid"
 	| "InvalidOrigin"
 	| "RequiresPlayitPremium"
 	| "TunnelTypeBlockedOnRegion"
 	| "TunnelTypeRequiresDescription"
+	| "AccountHasFlaggedTunnel"
+	| "AccountTunnelLimitReached"
+	| "AccountUnassignedTunnelLimitReached"
 	| "Other";
 
 export type ReqTunnelsList = {
@@ -832,6 +1187,9 @@ export type AccountTunnel = {
 	proxy_protocol: Option<ProxyProtocol>;
 	hostname_verify_level: HostnameVerifyLevel;
 	agent_over_limit: bool;
+	nethernet_token?: Option<String>;
+	playit_cve_detect_action?: Option<CveDetectAction>;
+	playit_cve_detect_threshold?: Option<CveDetectCertainty>;
 };
 
 export type AccountTunnelAllocation = { status: "pending", data: null }
@@ -845,7 +1203,10 @@ export type TunnelDisabled = {
 export type TunnelOfflineReason = "requires-premium"
 	| "over-port-limit"
 	| "ip-used-in-gre"
-	| "public-port-not-available";
+	| "public-port-not-available"
+	| "firewall-requires-premium"
+	| "firewall-over-limit"
+	| "cve-discovery-unresolved";
 
 export type TunnelAllocated = {
 	id: Uuid;
@@ -922,7 +1283,11 @@ export type UpdateError = "ChangingAgentIdNotAllowed"
 	| "TunnelNotFound"
 	| "CannotUpdateLocalAddressForUnassignedTunnel"
 	| "InvalidAgentId"
-	| "AddressOrProxyProtoNotSupportedByAgent";
+	| "AddressOrProxyProtoNotSupportedByAgent"
+	| "AgentDoesNotAllowTunnelType"
+	| "FieldNotEditable"
+	| "AgentTunnelTypeNotFound"
+	| "AgentVersionNeedsNewRelease";
 
 export type ReqTunnelsDelete = {
 	tunnel_id: Uuid;
@@ -935,8 +1300,7 @@ export type ReqTunnelsRename = {
 	name: String;
 };
 
-export type TunnelRenameError = "TunnelNotFound"
-	| "NameTooLong";
+export type TunnelRenameError = "TunnelNotFound";
 
 export type ReqTunnelsFirewallAssign = {
 	tunnel_id: Uuid;
@@ -963,13 +1327,31 @@ export type ReqTunnelsEnable = {
 
 export type TunnelEnableError = "TunnelNotFound";
 
-export type ReqTunnelsProxySet = {
-	tunnel_id: Uuid;
-	proxy_protocol: Option<ProxyProtocol>;
+export type ReqTunnelsCveList = {
+	tunnel_id?: Option<Uuid>;
 };
 
-export type TunnelProxySetError = "TunnelNotFound"
-	| "ProxyProtocolNotSupportedByAgent";
+export type TunnelCveDiscoveries = {
+	discoveries: Vec<TunnelCveDiscovery>;
+};
+
+export type TunnelCveDiscovery = {
+	id: Uuid;
+	tunnel_id: Uuid;
+	created_at: DateTimeUtc;
+	updated_at: DateTimeUtc;
+	resolved_at: Option<DateTimeUtc>;
+	finding: String;
+	details: String;
+	certainty: CveDetectCertainty;
+	action: CveDetectAction;
+};
+
+export type ReqTunnelsCveResolve = {
+	discovery_id: Uuid;
+};
+
+export type TunnelCveResolveError = "DiscoveryNotFound";
 
 export type ReqClaimSetup = {
 	code: String;
@@ -985,9 +1367,7 @@ export type ClaimSetupResponse = "WaitingForUserVisit"
 	| "UserAccepted"
 	| "UserRejected";
 
-export type ClaimSetupError = "InvalidCode"
-	| "CodeExpired"
-	| "VersionTextTooLong";
+export type ClaimSetupError = "CodeExpired";
 
 export type ReqClaimExchange = {
 	code: String;
@@ -1009,7 +1389,6 @@ export type ReqAgentsRename = {
 };
 
 export type AgentRenameError = "AgentNotFound"
-	| "InvalidName"
 	| "InvalidAgentId";
 
 export type ReqAgentsRoutingSet = {
@@ -1024,7 +1403,8 @@ export type AgentRoutingTarget = { type: "Automatic", details: null }
 
 export type AgentRoutingSetError = "RequiresPremium"
 	| "AgentNotFound"
-	| "InvalidAgentId";
+	| "InvalidAgentId"
+	| "RegionNotSupported";
 
 export type ReqAgentsRoutingGet = {
 	agent_id: Option<Uuid>;
@@ -1108,16 +1488,28 @@ export type ReqDomainsList = object;
 
 export type Domains = {
 	domains: Vec<Domain>;
+	external_name_servers: Vec<String>;
 };
 
 export type Domain = {
 	id: Uuid;
 	name: String;
-	is_external: bool;
+	external_method: Option<ExternalDomainMethod>;
 	parent: Option<Uuid>;
 	sub_id: Uuid;
+	ip_version_only: Option<IpVersion>;
 	target: Option<DomainTarget>;
+	external_check_error: Option<ExternalDomainCheckError>;
+	external_failing_since: Option<DateTimeUtc>;
+	external_cname_target: Option<String>;
+	removable_at?: Option<DateTimeUtc>;
 };
+
+export type ExternalDomainMethod = "Ns"
+	| "Cname";
+
+export type IpVersion = "ipv4"
+	| "ipv6";
 
 export type DomainTarget = { type: "ip-address", details: DomainTargetIp }
 	| { type: "tunnel", details: DomainTargetTunnel }
@@ -1140,23 +1532,45 @@ export type DomainTargetGateway = {
 	gateway_id: Uuid;
 };
 
+export type ExternalDomainCheckError = "dns-lookup-failed"
+	| "ns-records-missing"
+	| "ns-records-mismatch"
+	| "cname-record-missing"
+	| "cname-target-invalid"
+	| "gateway-not-assigned"
+	| "domain-taken"
+	| "parent-domain-taken"
+	| "sub-domain-taken";
+
 export type ReqShopPrices = object;
 
 export type ShopPrices = {
-	custom_domain: ShopPrice;
-	dedicated_ip: { [key in PlayitNetwork]: ShopPrice };
-	playit_premium: ShopPrice;
-	ports_both: ShopPrice;
-	ports_tcp: ShopPrice;
-	ports_udp: ShopPrice;
-	dedicated_port_global: ShopPrice;
-	dedicated_port_regional: ShopPrice;
+	currency_guess: Option<Currency>;
+	prices: Vec<ShopPrice>;
 };
 
+export type Currency = "USD"
+	| "EUR"
+	| "GBP"
+	| "BRL"
+	| "AUD"
+	| "INR";
+
 export type ShopPrice = {
+	product: SubProductType;
+	currency: Currency;
 	monthly: Option<u32>;
 	yearly: Option<u32>;
 };
+
+export type SubProductType = "playit-premium"
+	| "playit-premium-trial"
+	| "dedicated-ip"
+	| "udp-ports"
+	| "tcp-ports"
+	| "both-ports"
+	| "custom-domain"
+	| "dedicated-port-alloc";
 
 export type ReqShopAvailabilityCustomDomain = {
 	name: String;
@@ -1226,6 +1640,7 @@ export type ChargeDetails = {
 	total_cost: String;
 	items: Vec<ChargeDetailsItem>;
 	refund: Option<RefundStatus>;
+	currency: Currency;
 };
 
 export type InvoiceType = "Subscription"
@@ -1244,18 +1659,10 @@ export type ChargeDetailsItem = {
 	total_cost: String;
 };
 
-export type SubProductType = "playit-premium"
-	| "playit-premium-trial"
-	| "dedicated-ip"
-	| "udp-ports"
-	| "tcp-ports"
-	| "both-ports"
-	| "custom-domain"
-	| "dedicated-port-alloc";
-
 export type RefundStatus = { type: "Pending", details: PendingRefundRequest }
 	| { type: "Applied", details: RefundApplied }
-	| { type: "DisputeCreated", details: DisputeCreated };
+	| { type: "DisputeCreated", details: DisputeCreated }
+	| { type: "ChargedBack", details: ChargedBack };
 
 export type PendingRefundRequest = {
 	created_at: DateTimeUtc;
@@ -1275,6 +1682,11 @@ export type DisputeCreated = {
 	created_at: DateTimeUtc;
 };
 
+export type ChargedBack = {
+	created_at: DateTimeUtc;
+	amount: String;
+};
+
 export type ChargeGetError = "ChargeNotFound";
 
 export type ReqChargeRefund = {
@@ -1285,8 +1697,29 @@ export type ReqChargeRefund = {
 };
 
 export type ChargeRefundError = "ChargeNotFound"
-	| "MessageTooLarge"
 	| "UnauthorizedReason";
+
+export type ReqProtoMtuSubmit = {
+	measurements: Vec<AgentMtuMeasurement>;
+};
+
+export type AgentMtuMeasurement = {
+	data_center_id: u32;
+	direction: AgentMtuDirection;
+	mtu: u16;
+};
+
+export type AgentMtuDirection = "send"
+	| "receive";
+
+export type ProtoMtuSubmit = {
+	accepted: u64;
+};
+
+export type ProtoMtuSubmitError = "EmptyMeasurements"
+	| "TooManyMeasurements"
+	| "InvalidMtu"
+	| "InvalidDataCenter";
 
 export type ReqQueryRegion = {
 	limit_region: Option<PlayitNetwork>;
@@ -1298,4 +1731,37 @@ export type QueryRegion = {
 };
 
 export type QueryRegionError = "FailedToDetermineLocation";
+
+export type ReqHealth = object;
+
+export type HealthResponse = {
+	database: bool;
+};
+
+export type ReqStatusPage = object;
+
+export type StatusPage = {
+	generated_at: Option<DateTimeUtc>;
+	categories: Vec<StatusPageCategory>;
+};
+
+export type StatusPageCategory = {
+	category: String;
+	elements: Vec<StatusPageEntry>;
+};
+
+export type StatusPageEntry = {
+	id: u64;
+	title: String;
+	details: String;
+	status: String;
+	status_level: StatusLevel;
+	updated_at: DateTimeUtc;
+};
+
+export type StatusLevel = "success"
+	| "warning"
+	| "error"
+	| "info"
+	| "critical";
 

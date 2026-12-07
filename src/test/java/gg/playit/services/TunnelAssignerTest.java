@@ -1,15 +1,23 @@
 package gg.playit.services;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import gg.playit.api.model.enums.PortType;
+import gg.playit.api.model.response.AgentDefinedTunnelType;
+import gg.playit.api.model.response.AgentPendingTunnelV1;
+import gg.playit.api.model.response.AgentSchema;
 import gg.playit.api.model.response.AgentTunnelAttr;
 import gg.playit.api.model.response.AgentTunnelConfig;
+import gg.playit.api.model.response.AgentTunnelV1;
+import gg.playit.api.model.response.PortCountRule;
 import gg.playit.services.TunnelAssigner.Tunnel;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static gg.playit.services.Service.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,7 +26,11 @@ class TunnelAssignerTest {
     private static final Set<Service> ALL = EnumSet.allOf(Service.class);
 
     private static Tunnel https(String id, String name, Service chosen) {
-        return new Tunnel(id, 1, name, "https", List.of("a.example.com"), null, null, chosen);
+        return new Tunnel(id, 1, name, "https", null, List.of("a.example.com"), null, null, chosen);
+    }
+
+    private static Tunnel agentType(String id, String name, String agentTunnelType) {
+        return new Tunnel(id, 1, name, null, agentTunnelType, List.of("a:1"), null, null, null);
     }
 
     private static String assigned(Service service, Map<Service, String> saved, Set<Service> installed, Tunnel... tunnels) {
@@ -59,27 +71,93 @@ class TunnelAssignerTest {
 
     @Test
     void otherTunnelsAreStillFound() {
-        var tunnel = new Tunnel("a", 1, "my voice", "mc-simple-voice-chat", List.of("a:1"), null, null, null);
+        var tunnel = new Tunnel("a", 1, "my voice", "mc-simple-voice-chat", null, List.of("a:1"), null, null, null);
         assertEquals("a", assigned(SIMPLE_VOICE_CHAT, Map.of(), EnumSet.of(SIMPLE_VOICE_CHAT), tunnel));
     }
 
     @Test
-    void readsTheConfigField() {
+    void readsTheConfigFieldOnlyForHttpsServices() {
         assertEquals(DYNMAP, TunnelAssigner.chosenService(new AgentTunnelConfig(List.of(new AgentTunnelAttr("service", "dynmap")))));
+        assertNull(TunnelAssigner.chosenService(new AgentTunnelConfig(List.of(new AgentTunnelAttr("service", "votifier")))));
         assertNull(TunnelAssigner.chosenService(new AgentTunnelConfig(List.of(new AgentTunnelAttr("service", "geyser")))));
         assertNull(TunnelAssigner.chosenService(new AgentTunnelConfig()));
     }
 
     @Test
-    void tcpTunnelsNeedAChoice() {
-        var kind = Service.tunnelKind(null, PortType.Tcp, 1);
-        var unset = new Tunnel("a", 1, "Votifier", kind, List.of("a:1"), null, null, null);
-        var chosen = new Tunnel("b", 1, "votes", kind, List.of("a:1"), null, null, VOTIFIER_PLUS);
-        assertNull(assigned(VOTIFIER, Map.of(VOTIFIER, "a"), EnumSet.of(VOTIFIER), unset));
-        assertEquals("b", assigned(VOTIFIER_PLUS, Map.of(), ALL, unset, chosen));
-        assertNull(assigned(BLUEMAP, Map.of(), ALL, new Tunnel("c", 1, "x", kind, List.of("a:1"), null, null, BLUEMAP)));
-        assertFalse(VOTIFIER.uses(Service.tunnelKind(null, PortType.Udp, 1)));
-        assertFalse(VOTIFIER.uses(Service.tunnelKind(null, PortType.Tcp, 2)));
+    void agentDefinedVotingTunnelsMatchByAgentTunnelType() {
+        var rawTcp = new Tunnel("a", 1, "Votifier", null, null, List.of("a:1"), null, null, null);
+        var votifierPlus = agentType("b", "my votes", "votifierplus");
+        var votifierPlusTwo = agentType("c", "Votifier", "votifierplus");
+
+        assertNull(assigned(VOTIFIER, Map.of(VOTIFIER, "a"), EnumSet.of(VOTIFIER), rawTcp));
+        assertEquals("b", assigned(VOTIFIER_PLUS, Map.of(), ALL, rawTcp, votifierPlus));
+        assertEquals("c", assigned(VOTIFIER_PLUS, Map.of(VOTIFIER_PLUS, "c"), ALL, votifierPlus, votifierPlusTwo));
+        assertNull(assigned(VOTIFIER, Map.of(), ALL, votifierPlusTwo));
+        assertNull(assigned(BLUEMAP, Map.of(), ALL, agentType("d", "x", "bluemap")));
+
+        assertTrue(VOTIFIER.uses(null, "votifier"));
+        assertFalse(VOTIFIER.uses("votifier", null));
+        assertFalse(VOTIFIER.uses(null, null));
+        assertFalse(DYNMAP.uses("https", "votifier"));
+    }
+
+    @Test
+    void agentSchemaDefinesAllVotingTunnelTypes() throws Exception {
+        var mapper = new ObjectMapper();
+        var schema = mapper.readValue(Path.of("build-scripts/agent-schema.json").toFile(), AgentSchema.class);
+
+        assertTrue(Boolean.TRUE.equals(schema.only_explicit_schemas()));
+        assertTrue(schema.schemas().stream().noneMatch(entry -> entry.tunnel_type().getClass().getSimpleName().equals("CustomTcp")));
+
+        var expected = Set.of("votifier", "votifierplus", "votespeed", "jexvote");
+        var actual = schema.agent_tunnel_types().stream().map(AgentDefinedTunnelType::name).collect(Collectors.toSet());
+        assertEquals(expected, actual);
+
+        for (var defined : schema.agent_tunnel_types()) {
+            assertEquals(PortType.Tcp, defined.port_type());
+            assertEquals(new PortCountRule.Fixed(1), defined.port_count());
+            assertNotNull(defined.schema());
+            assertTrue(defined.schema().fields().isEmpty());
+            assertNotEquals(Boolean.FALSE, defined.allow_user_create());
+        }
+    }
+
+    @Test
+    void rundataTunnelsDeserializeAgentTunnelType() throws Exception {
+        var mapper = new ObjectMapper();
+        var tunnel = mapper.readValue("""
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "internal_id": 42,
+                  "name": "Votes",
+                  "display_address": "example.playit.gg:1234",
+                  "port_type": "tcp",
+                  "port_count": 1,
+                  "tunnel_type": null,
+                  "agent_tunnel_type": "votifierplus",
+                  "tunnel_type_display": "TCP",
+                  "agent_config": { "fields": [] },
+                  "disabled_reason": null
+                }
+                """, AgentTunnelV1.class);
+        assertNull(tunnel.tunnel_type());
+        assertEquals("votifierplus", tunnel.agent_tunnel_type());
+        assertTrue(VOTIFIER_PLUS.uses(tunnel.tunnel_type(), tunnel.agent_tunnel_type()));
+
+        var pending = mapper.readValue("""
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Votes",
+                  "tunnel_type": null,
+                  "agent_tunnel_type": "jexvote",
+                  "tunnel_type_display": "TCP",
+                  "port_type": "tcp",
+                  "port_count": 1,
+                  "status_msg": "pending"
+                }
+                """, AgentPendingTunnelV1.class);
+        assertEquals("jexvote", pending.agent_tunnel_type());
+        assertTrue(JEX_VOTE.uses(pending.tunnel_type(), pending.agent_tunnel_type()));
     }
 
     @Test

@@ -24,8 +24,8 @@ service-tunnels:
   bluemap:
     enabled: true
 
-  # Voting plugins need a TCP tunnel from https://playit.gg/account/setup/new-tunnel with the plugin selected.
-  # TCP tunnels require Playit Premium.
+  # Voting plugins need a tunnel of their plugin type from https://playit.gg/account/setup/new-tunnel.
+  # Voting tunnels require Playit Premium.
   votifier: # NuVotifier, AzuVotifier and other forks with this name
     enabled: true
 
