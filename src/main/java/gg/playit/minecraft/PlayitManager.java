@@ -14,6 +14,8 @@ import gg.playit.api.model.request.UseAllocRegion;
 import gg.playit.api.model.response.AccountTunnelV1;
 import gg.playit.api.model.response.AccountTunnelsV1;
 import gg.playit.api.model.response.AgentNotice;
+import gg.playit.api.model.response.AgentPendingTunnelV1;
+import gg.playit.api.model.response.AgentRunDataV1;
 import gg.playit.api.model.response.AgentTunnelConfig;
 import gg.playit.api.model.response.ConnectAddress;
 import gg.playit.api.model.response.WebSession;
@@ -50,7 +52,12 @@ public class PlayitManager implements Runnable {
             secret = null;
         }
 
-        setup = new PlayitKeysSetup(secret, state, PlayitConstants.VERSION_STRING);
+        var approvalUrl = plugin.getConfig().getString(PlayitBukkit.CFG_AGENT_APPROVAL_URL);
+        if (approvalUrl != null && approvalUrl.isEmpty()) {
+            approvalUrl = null;
+        }
+
+        setup = new PlayitKeysSetup(secret, approvalUrl, state);
     }
 
     private final PlayitKeysSetup setup;
@@ -75,6 +82,11 @@ public class PlayitManager implements Runnable {
     /** Null until the agent is set up. */
     public ServiceTunnels getServiceTunnels() {
         return serviceTunnels;
+    }
+
+    /** Set while the agent waits for the user to approve it on playit.gg. */
+    public String getApprovalUrl() {
+        return setup.getApprovalUrl();
     }
 
     public AgentNotice getNotice() {
@@ -110,20 +122,11 @@ public class PlayitManager implements Runnable {
             return;
         }
 
+        long lastReminderMs = 0;
         while (state.get() != STATE_SHUTDOWN) {
             try {
                 keys = setup.progress();
-
-                if (state.get() == PlayitKeysSetup.STATE_CHECKING_SECRET) {
-                    var currentKeys = setup.getKeys();
-                    if (currentKeys != null && currentKeys.secretKey != null) {
-                        var savedSecret = plugin.getConfig().getString(PlayitBukkit.CFG_AGENT_SECRET_KEY);
-                        if (!currentKeys.secretKey.equals(savedSecret)) {
-                            plugin.getConfig().set(PlayitBukkit.CFG_AGENT_SECRET_KEY, currentKeys.secretKey);
-                            plugin.saveConfig();
-                        }
-                    }
-                }
+                plugin.saveAgent(this, setup.getKeys().secretKey, setup.getApprovalUrl());
 
                 if (keys != null) {
                     log.info("keys setup complete, ready to connect");
@@ -140,20 +143,22 @@ public class PlayitManager implements Runnable {
                 continue;
             }
 
-            if (state.get() == PlayitKeysSetup.STATE_MISSING_SECRET) {
-                var code = setup.getClaimCode();
-                if (code != null) {
-                    for (var player : plugin.server.getOnlinePlayers()) {
-                        if (player.isOp()) {
-                            player.sendMessage("Visit " + ChatColor.RED + "https://playit.gg/claim/" + code + ChatColor.RESET + " to setup playit");
-                        } else {
-                            player.sendMessage("Check server logs to get playit.gg claim link to setup tunnel (or be a Server Operator)");
-                        }
-                    }
+            var waitingState = state.get();
+            if (waitingState == PlayitKeysSetup.STATE_MISSING_SECRET || waitingState == PlayitKeysSetup.STATE_WAITING_FOR_APPROVAL) {
+                var now = System.currentTimeMillis();
+                if (60_000 <= now - lastReminderMs) {
+                    lastReminderMs = now;
+                    var approvalUrl = setup.getApprovalUrl();
+                    var message = waitingState == PlayitKeysSetup.STATE_MISSING_SECRET || approvalUrl == null
+                            ? "To set up playit.gg, " + PlayitKeysSetup.LINK_INSTRUCTIONS
+                            : "To finish setting up playit.gg, approve the agent at " + approvalUrl;
+                    log.info(message);
+                    plugin.messageOperators(message);
                 }
 
+                /* playit allows 60 link status checks per minute for each key */
                 try {
-                    Thread.sleep(3000);
+                    Thread.sleep(5_000);
                 } catch (InterruptedException ignore) {
                 }
             }
@@ -162,12 +167,6 @@ public class PlayitManager implements Runnable {
         if (keys == null) {
             log.info("shutdown reached, tunnel connection never started");
             return;
-        }
-
-        var savedSecret = plugin.getConfig().getString(PlayitBukkit.CFG_AGENT_SECRET_KEY);
-        if (keys.secretKey != null && !keys.secretKey.equals(savedSecret)) {
-            plugin.getConfig().set(PlayitBukkit.CFG_AGENT_SECRET_KEY, keys.secretKey);
-            plugin.saveConfig();
         }
 
         if (keys.isGuest) {
@@ -233,16 +232,16 @@ public class PlayitManager implements Runnable {
 
     private void connect(ServiceTunnels services, Thread servicesThread, CertificateManager certificates, UdpTunnel udp) {
         long lastUdpRequest = 0;
+        long lastJavaTunnelCheck = 0;
+        var api = new ApiClient(keys.secretKey);
 
         while (state.get() == STATE_CONNECTING) {
             try (PlayitControlChannel channel = PlayitControlChannel.setup(keys.secretKey, PlayitConstants.MINECRAFT_AGENT_VERSION)) {
                 state.compareAndSet(STATE_CONNECTING, STATE_ONLINE);
 
-                keys.tunnelAddress = ensureTunnelExists(keys);
-                if (keys.tunnelAddress != null) {
-                    plugin.broadcast("tunnel setup");
-                    plugin.broadcast(keys.tunnelAddress);
-                }
+                keys.tunnelAddress = null;
+                checkJavaTunnel(api, true);
+                lastJavaTunnelCheck = System.currentTimeMillis();
 
                 /* started after the Java tunnel exists, so a new agent creates one tunnel at a time */
                 if (servicesThread.getState() == Thread.State.NEW) {
@@ -251,6 +250,15 @@ public class PlayitManager implements Runnable {
 
                 while (state.get() == STATE_ONLINE) {
                     var now = System.currentTimeMillis();
+                    if (keys.tunnelAddress == null && 30_000 <= now - lastJavaTunnelCheck) {
+                        lastJavaTunnelCheck = now;
+                        try {
+                            checkJavaTunnel(api, false);
+                        } catch (IOException e) {
+                            /* the tunnel works without its address, so a failed check keeps the connection */
+                            log.warning("failed to check the minecraft java tunnel: " + e);
+                        }
+                    }
                     if (services.hasUdpRoute() && udp.needsDetails() && 5_000 <= now - lastUdpRequest) {
                         lastUdpRequest = now;
                         channel.requestUdpChannel();
@@ -333,67 +341,79 @@ public class PlayitManager implements Runnable {
         }
     }
 
-    private String ensureTunnelExists(PlayitKeysSetup.PlayitKeys keys) throws IOException {
-        var api = new ApiClient(keys.secretKey);
-
+    /**
+     * Sets the Java tunnel's address once it has one. A linked agent's tunnel has none until the user approves it on
+     * playit.gg. Creates the tunnel when the agent has none and create is set, which is once per connection, so a
+     * create that fails is not retried every check.
+     */
+    private void checkJavaTunnel(ApiClient api, boolean create) throws IOException {
         var tunnelsResult = api.v1TunnelsList();
         if (!(tunnelsResult instanceof ApiSuccessNoFail<AccountTunnelsV1> tunnelsSuccess)) {
             throw new IOException("tunnels list failed: " + tunnelsResult);
         }
-        var tunnels = tunnelsSuccess.data();
 
-        if (tunnels.tunnels() != null) {
-            for (AccountTunnelV1 tunnel : tunnels.tunnels()) {
+        AccountTunnelV1 javaTunnel = null;
+        var tunnels = tunnelsSuccess.data().tunnels();
+        if (tunnels != null) {
+            for (AccountTunnelV1 tunnel : tunnels) {
                 if (tunnel.tunnel_type() == TunnelType.MinecraftJava) {
-                    var addr = extractDisplayAddress(tunnel);
-                    if (addr != null) {
-                        log.info("found minecraft java tunnel: " + addr);
-                        return addr;
+                    javaTunnel = tunnel;
+                    if (extractDisplayAddress(tunnel) != null) {
+                        break;
                     }
                 }
             }
         }
 
-        log.info("create new minecraft java tunnel");
-
-        var create = new ReqTunnelsCreateV1(
-                "Minecraft",
-                new TunnelProtocol.TunnelTypeDetail(TunnelType.MinecraftJava),
-                new AccountTunnelOriginCreate.Agent(new AgentOrigin(keys.agentId, new AgentTunnelConfig())),
-                new CreateTunnelEndpoint.Region(new UseAllocRegion(PlayitNetwork.Global, null)),
-                true,
-                null
-        );
-
-        api.v1TunnelsCreate(create);
-
-        for (int i = 0; i < 10; i++) {
-            try {
-                Thread.sleep(1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted while waiting for tunnel", e);
-            }
-
-            tunnelsResult = api.v1TunnelsList();
-            if (tunnelsResult instanceof ApiSuccessNoFail<AccountTunnelsV1> tunnelsSuccess2) {
-                var tunnelList = tunnelsSuccess2.data().tunnels();
-                if (tunnelList != null) {
-                    for (AccountTunnelV1 tunnel : tunnelList) {
-                        if (tunnel.tunnel_type() == TunnelType.MinecraftJava) {
-                            var addr = extractDisplayAddress(tunnel);
-                            if (addr != null) {
-                                log.info("found minecraft java tunnel: " + addr);
-                                return addr;
-                            }
-                        }
-                    }
+        if (javaTunnel == null) {
+            if (create) {
+                log.info("create new minecraft java tunnel");
+                var result = api.v1TunnelsCreate(new ReqTunnelsCreateV1(
+                        "Minecraft",
+                        new TunnelProtocol.TunnelTypeDetail(TunnelType.MinecraftJava),
+                        new AccountTunnelOriginCreate.Agent(new AgentOrigin(keys.agentId, new AgentTunnelConfig())),
+                        new CreateTunnelEndpoint.Region(new UseAllocRegion(PlayitNetwork.Global, null)),
+                        true,
+                        null
+                ));
+                if (!(result instanceof ApiSuccess<?, ?>)) {
+                    log.warning("failed to create the minecraft java tunnel: " + result);
                 }
             }
+            return;
         }
 
-        log.warning("tunnel creation may have failed, address unavailable");
-        return null;
+        var address = extractDisplayAddress(javaTunnel);
+        if (address == null) {
+            if (!javaTunnelApprovalAnnounced && waitsForApproval(api, javaTunnel.id())) {
+                javaTunnelApprovalAnnounced = true;
+                var message = "The Minecraft Java tunnel needs an address, approve it at https://playit.gg/account/tunnels/" + javaTunnel.id() + "/overview?modal=approve-tunnel";
+                log.info(message);
+                plugin.messageOperators(message);
+            }
+            return;
+        }
+
+        log.info("found minecraft java tunnel: " + address);
+        keys.tunnelAddress = address;
+        plugin.broadcast("tunnel setup");
+        plugin.broadcast(address);
+    }
+
+    private boolean javaTunnelApprovalAnnounced;
+
+    /** Whether the tunnel has no address because the user has not approved it yet, rather than one being assigned. */
+    private static boolean waitsForApproval(ApiClient api, String tunnelId) throws IOException {
+        var rundata = api.v1AgentsRundata();
+        if (!(rundata instanceof ApiSuccessNoFail<AgentRunDataV1> success)) {
+            throw new IOException("agents rundata failed: " + rundata);
+        }
+        for (var pending : success.data().pending()) {
+            if (pending.id().equals(tunnelId)) {
+                return AgentPendingTunnelV1.WAITING_FOR_USER.equals(pending.status_msg());
+            }
+        }
+        return false;
     }
 
     private static String extractDisplayAddress(AccountTunnelV1 tunnel) {

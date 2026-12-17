@@ -12,4 +12,7 @@ public record AgentPendingTunnelV1(
     PortType port_type,
     int port_count,
     String status_msg
-) {}
+) {
+    /** The status_msg of a linked agent's tunnel that waits for the user to approve it. */
+    public static final String WAITING_FOR_USER = "waiting for user";
+}

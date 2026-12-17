@@ -228,6 +228,8 @@ public class ServiceTunnels implements Runnable {
                 nextStatuses.put(service, new Status(
                         service.isHttps()
                                 ? "waiting for a domain, add one to the gateway at https://playit.gg/account/details/gateways/list"
+                                : AgentPendingTunnelV1.WAITING_FOR_USER.equals(tunnel.pending())
+                                ? "waiting for approval at https://playit.gg/account/tunnels/" + tunnel.id() + "/overview?modal=approve-tunnel"
                                 : "waiting for an address: " + tunnel.pending(),
                         null
                 ));

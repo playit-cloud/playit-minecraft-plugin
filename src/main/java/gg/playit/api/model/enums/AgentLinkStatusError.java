@@ -2,14 +2,12 @@ package gg.playit.api.model.enums;
 
 import com.fasterxml.jackson.annotation.JsonValue;
 
-public enum ClaimSetupError {
-    InvalidCode("InvalidCode"),
-    CodeExpired("CodeExpired"),
-    VersionTextTooLong("VersionTextTooLong");
+public enum AgentLinkStatusError {
+    AgentNotFound("AgentNotFound");
 
     private final String value;
 
-    ClaimSetupError(String value) {
+    AgentLinkStatusError(String value) {
         this.value = value;
     }
 
