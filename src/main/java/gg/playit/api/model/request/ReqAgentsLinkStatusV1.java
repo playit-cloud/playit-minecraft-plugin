@@ -4,4 +4,4 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotNull;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record ReqClaimExchange(@NotNull String code) {}
+public record ReqAgentsLinkStatusV1(@NotNull String agent_secret_key) {}

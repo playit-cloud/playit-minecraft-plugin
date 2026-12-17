@@ -2,7 +2,13 @@ package gg.playit.minecraft;
 
 import gg.playit.api.ApiClient;
 import gg.playit.api.ApiClientException;
+import gg.playit.api.model.ApiFail;
+import gg.playit.api.model.ApiResult;
 import gg.playit.api.model.ApiSuccess;
+import gg.playit.api.model.enums.AgentLinkSubmitError;
+import gg.playit.api.model.enums.Platform;
+import gg.playit.api.model.request.ReqAgentsLinkSubmitV1;
+import gg.playit.api.model.response.AgentLinkSubmitted;
 import gg.playit.api.model.response.AgentNotice;
 import gg.playit.api.model.response.WebSession;
 import gg.playit.services.GeyserHook;
@@ -22,12 +28,16 @@ import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 public final class PlayitBukkit extends JavaPlugin implements Listener {
     public static final String CFG_AGENT_SECRET_KEY = "agent-secret";
+    /* set while the secret waits for the user to approve the agent on playit.gg */
+    public static final String CFG_AGENT_APPROVAL_URL = "agent-approval-url";
     public static final String CFG_CONNECTION_TIMEOUT_SECONDS = "mc-timeout-sec";
 
     static Logger log = Logger.getLogger(PlayitBukkit.class.getName());
@@ -66,8 +76,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
             GeyserRegistration.forgetStale(geyser.getDataFolder().toPath());
         }
 
-        var secretKey = getConfig().getString("agent-secret");
-        resetConnection(secretKey);
+        resetConnection();
 
         try {
             PluginManager pm = Bukkit.getServer().getPluginManager();
@@ -207,10 +216,10 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                 } else {
                     String message = switch (manager.state()) {
                         case PlayitKeysSetup.STATE_INIT -> "preparing secret";
-                        case PlayitKeysSetup.STATE_MISSING_SECRET -> "waiting for claim";
+                        case PlayitKeysSetup.STATE_MISSING_SECRET -> "not linked, " + PlayitKeysSetup.LINK_INSTRUCTIONS;
+                        case PlayitKeysSetup.STATE_WAITING_FOR_APPROVAL -> "waiting for approval at " + manager.getApprovalUrl();
                         case PlayitKeysSetup.STATE_CHECKING_SECRET -> "checking secret";
                         case PlayitKeysSetup.STATE_CREATING_TUNNEL -> "preparing tunnel";
-                        case PlayitKeysSetup.STATE_ERROR -> "error setting up key / tunnel";
 
                         case PlayitManager.STATE_CONNECTING -> "connecting";
                         case PlayitManager.STATE_ONLINE -> "connected";
@@ -230,14 +239,14 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
             if (args.length > 1 && args[1].equals("restart")) {
                 reloadConfig();
-                resetConnection(null);
+                resetConnection();
                 broadcast("restarting connection as requested by: " + sender.getName());
                 return true;
             }
 
             if (args.length > 1 && args[1].equals("reset")) {
-                getConfig().set(CFG_AGENT_SECRET_KEY, "");
-                resetConnection(null);
+                setAgent("", null);
+                resetConnection();
                 return true;
             }
 
@@ -259,8 +268,17 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
                     sender.sendMessage("invalid secret key");
                     return true;
                 }
-                resetConnection(secretKey);
+                setAgent(secretKey, null);
+                resetConnection();
                 sender.sendMessage("updated secret key, connecting to new tunnel server");
+                return true;
+            }
+
+            if (args.length > 2 && args[1].equals("link")) {
+                /* codes are often typed with a space, as in "ABCD EFGH" */
+                var code = String.join("", Arrays.copyOfRange(args, 2, args.length));
+                sender.sendMessage("linking with playit.gg");
+                new Thread(() -> linkAgent(sender, code), "playit-link").start();
                 return true;
             }
 
@@ -420,12 +438,70 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
         }
     }
 
-    private void resetConnection(String secretKey) {
-        if (secretKey != null) {
-            getConfig().set(CFG_AGENT_SECRET_KEY, secretKey);
-            saveConfig();
+    /** Submits a link code from playit.gg, then restarts the connection to wait for the user to approve the new agent. */
+    private void linkAgent(CommandSender sender, String code) {
+        ApiResult<AgentLinkSubmitted, AgentLinkSubmitError> result;
+        try {
+            result = new ApiClient(null).v1AgentsLinkSubmit(new ReqAgentsLinkSubmitV1(code, PlayitConstants.MINECRAFT_AGENT_VERSION, Platform.MinecraftPlugin));
+        } catch (ApiClientException e) {
+            log.warning("failed to submit the link code: " + e.reason());
+            sender.sendMessage("failed to reach playit.gg, try again");
+            return;
         }
 
+        if (result instanceof ApiFail<?, AgentLinkSubmitError> fail) {
+            var error = fail.data();
+            if (error == AgentLinkSubmitError.CodeExpired || error == AgentLinkSubmitError.CodeAlreadyUsed) {
+                sender.sendMessage("that code has expired or was already used, get a new one at " + PlayitKeysSetup.LINK_CODE_URL);
+            } else if (error == AgentLinkSubmitError.AgentVersionNotFound) {
+                sender.sendMessage("playit.gg does not accept this version of the plugin, update it");
+            } else {
+                sender.sendMessage("playit.gg did not find that code, check it and try again");
+            }
+            return;
+        }
+        if (!(result instanceof ApiSuccess<AgentLinkSubmitted, ?> success)) {
+            log.warning("failed to submit the link code: " + result);
+            sender.sendMessage("playit.gg returned an error, try again");
+            return;
+        }
+
+        var linked = success.data();
+        Bukkit.getScheduler().runTask(this, () -> {
+            setAgent(linked.agent_secret_key(), linked.approval_url());
+            resetConnection();
+            sender.sendMessage("To finish setting up playit.gg, approve the agent at " + linked.approval_url());
+        });
+    }
+
+    /** Must run on the server thread. A null approvalUrl means the secret is approved. */
+    private void setAgent(String secretKey, String approvalUrl) {
+        getConfig().set(CFG_AGENT_SECRET_KEY, secretKey);
+        getConfig().set(CFG_AGENT_APPROVAL_URL, approvalUrl);
+        saveConfig();
+    }
+
+    /**
+     * Saves a change to the agent made by its connection. Only the current connection saves, so one that is shutting
+     * down can't overwrite an agent linked after it.
+     */
+    void saveAgent(PlayitManager from, String secretKey, String approvalUrl) {
+        if (!isEnabled()) {
+            return;
+        }
+        var secret = secretKey == null ? "" : secretKey;
+        Bukkit.getScheduler().runTask(this, () -> {
+            if (playitManager != from) {
+                return;
+            }
+            var config = getConfig();
+            if (!secret.equals(config.getString(CFG_AGENT_SECRET_KEY)) || !Objects.equals(approvalUrl, config.getString(CFG_AGENT_APPROVAL_URL))) {
+                setAgent(secret, approvalUrl);
+            }
+        });
+    }
+
+    private void resetConnection() {
         synchronized (managerSync) {
             if (playitManager != null) {
                 playitManager.shutdown();
@@ -467,7 +543,7 @@ public final class PlayitBukkit extends JavaPlugin implements Listener {
 
         if (args[0].equals("agent")) {
             if (argCount == 1) {
-                return List.of("set-secret", "shutdown", "status", "restart", "reset");
+                return List.of("link", "set-secret", "shutdown", "status", "restart", "reset");
             }
         }
 

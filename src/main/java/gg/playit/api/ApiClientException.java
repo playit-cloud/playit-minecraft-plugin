@@ -39,4 +39,12 @@ public class ApiClientException extends IOException {
     public String getResponseBody() {
         return responseBody;
     }
+
+    /** The HTTP status and response, without the request body, which can hold a link code or secret key. */
+    public String reason() {
+        if (statusCode < 0) {
+            return String.valueOf(getCause());
+        }
+        return "HTTP " + statusCode + (responseBody == null ? "" : ": " + responseBody);
+    }
 }

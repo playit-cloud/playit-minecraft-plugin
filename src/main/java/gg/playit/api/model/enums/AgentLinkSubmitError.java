@@ -2,15 +2,15 @@ package gg.playit.api.model.enums;
 
 import com.fasterxml.jackson.annotation.JsonValue;
 
-public enum ClaimSetupResponse {
-    WaitingForUserVisit("WaitingForUserVisit"),
-    WaitingForUser("WaitingForUser"),
-    UserAccepted("UserAccepted"),
-    UserRejected("UserRejected");
+public enum AgentLinkSubmitError {
+    CodeNotFound("CodeNotFound"),
+    CodeExpired("CodeExpired"),
+    CodeAlreadyUsed("CodeAlreadyUsed"),
+    AgentVersionNotFound("AgentVersionNotFound");
 
     private final String value;
 
-    ClaimSetupResponse(String value) {
+    AgentLinkSubmitError(String value) {
         this.value = value;
     }
 

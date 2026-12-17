@@ -90,12 +90,12 @@ public class ApiClient {
         return _callNoFail("/login/reset/send", req, new TypeReference<>() {});
     }
 
-    public ApiResult<ClaimSetupResponse, ClaimSetupError> claimSetup(ReqClaimSetup req) throws ApiClientException {
-        return _call("/claim/setup", req, new TypeReference<>() {});
+    public ApiResult<AgentLinkSubmitted, AgentLinkSubmitError> v1AgentsLinkSubmit(ReqAgentsLinkSubmitV1 req) throws ApiClientException {
+        return _call("/v1/agents/link/submit", req, new TypeReference<>() {});
     }
 
-    public ApiResult<AgentSecretKey, ClaimExchangeError> claimExchange(ReqClaimExchange req) throws ApiClientException {
-        return _call("/claim/exchange", req, new TypeReference<>() {});
+    public ApiResult<AgentLinkStatusResponse, AgentLinkStatusError> v1AgentsLinkStatus(ReqAgentsLinkStatusV1 req) throws ApiClientException {
+        return _call("/v1/agents/link/status", req, new TypeReference<>() {});
     }
 
     public ApiResult<QueryRegion, QueryRegionError> queryRegion(ReqQueryRegion req) throws ApiClientException {

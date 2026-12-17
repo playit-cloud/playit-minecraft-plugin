@@ -24,6 +24,15 @@ Contributions welcome!
 | [BungeeCord](https://www.spigotmc.org/wiki/bungeecord/) | 🚧 |   |
 
 
+### Setup
+
+1. On playit.gg, open [Link Application](https://playit.gg/account/agents/link) to get a link code. A code works once and expires after 30 minutes.
+2. In the server console, or in game as an operator, run `/playit agent link <code>`.
+3. Approve the agent on playit.gg within 24 hours, at the link the plugin shows.
+4. Approve each tunnel on playit.gg to give it an address. The plugin shows the link for the Minecraft Java tunnel, and `/playit tunnel list` shows it for the others.
+
+A server set up with an earlier version of the plugin stays connected. It needs no code.
+
 ### Plugins
 
 The playit plugin detects these plugins and makes them public.
