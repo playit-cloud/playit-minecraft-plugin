@@ -21,6 +21,7 @@ import java.net.*;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Logger;
 
 public class ChannelSetup {
@@ -49,10 +50,34 @@ public class ChannelSetup {
         }
 
         var routing = success.data();
+        var ipv6Supported = isIpv6Supported();
+        var addresses = buildAddresses(routing, ipv6Supported);
+
+        if (addresses.isEmpty()) {
+            throw new IOException("no control addresses returned from API");
+        }
+
+        var setup = new FindSuitableChannel();
+        setup.options = addresses.toArray(new InetSocketAddress[0]);
+        setup.apiClient = apiClient;
+        setup.agentVersion = agentVersion;
+        setup.ipv6Supported = ipv6Supported;
+        return setup;
+    }
+
+    static boolean isIpv6Supported() {
+        try (var socket = new DatagramSocket(new InetSocketAddress("::1", 0))) {
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    static List<InetSocketAddress> buildAddresses(AgentRouting routing, boolean ipv6Supported) {
         var addresses = new ArrayList<InetSocketAddress>();
 
-        /* Prefer IPv6 like Rust */
-        if (routing.targets6() != null && !routing.disable_ip6()) {
+        /* Prefer IPv6 like Rust, but only when the local platform can use it. */
+        if (ipv6Supported && routing.targets6() != null && !routing.disable_ip6()) {
             for (var ip : routing.targets6()) {
                 try {
                     addresses.add(new InetSocketAddress(InetAddress.getByName(ip), CONTROL_PORT));
@@ -70,25 +95,24 @@ public class ChannelSetup {
                 }
             }
         }
+        return addresses;
+    }
 
-        if (addresses.isEmpty()) {
-            throw new IOException("no control addresses returned from API");
+    static DatagramSocket openSocket(boolean ipv6Supported) throws IOException {
+        if (ipv6Supported) {
+            return new DatagramSocket();
         }
-
-        var setup = new FindSuitableChannel();
-        setup.options = addresses.toArray(new InetSocketAddress[0]);
-        setup.apiClient = apiClient;
-        setup.agentVersion = agentVersion;
-        return setup;
+        return new DatagramSocket(new InetSocketAddress(InetAddress.getByAddress(new byte[4]), 0));
     }
 
     public static class FindSuitableChannel {
         private InetSocketAddress[] options;
         private ApiClient apiClient;
         private AgentVersion agentVersion;
+        private boolean ipv6Supported = true;
 
         public SetupRequireAuthentication findChannel() throws IOException {
-            var socket = new DatagramSocket();
+            var socket = openSocket(ipv6Supported);
 
             /* 3 second timeout */
             socket.setSoTimeout(3000);
